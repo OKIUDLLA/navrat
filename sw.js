@@ -1,5 +1,5 @@
 // Při každé změně souborů zvyš verzi, jinak telefon zůstane u staré.
-const CACHE = 'navrat-2';
+const CACHE = 'navrat-3';
 const FILES = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/ui.js', 'js/safety.js', 'js/program.js', 'js/exercises.js', 'js/content.js', 'js/store.js', 'js/timer.js',

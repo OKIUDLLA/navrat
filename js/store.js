@@ -3,6 +3,7 @@ import { DOCTOR_FIRST, PELVIC, PLATE_NO, RED_FLAGS, DAILY, toDate } from './safe
 import { AFTER } from './program.js';
 
 const KEY = 'navrat.v1';
+const RESUME = 'navrat.session';
 export const EMPTY = {
   v: 1, ready: false, birthDate: null, birthType: 'vaginal', healed: false, clearance: false,
   plateClearance: false, plateAsk: false, pregnant: false, redFlags: [], doctorFirst: [], plateNo: [], pelvic: [],
@@ -29,7 +30,7 @@ export function normalize(raw) {
   s.displayMax = raw.displayMax === 99 ? 99 : 20;
   s.phase = [1, 2, 3].includes(raw.phase) ? raw.phase : 1;
   s.phaseStart = date(raw.phaseStart);
-  s.notice = ['watch', 'back', 'paused'].includes(raw.notice) ? raw.notice : null;
+  s.notice = ['watch', 'back', 'paused', 'bleeding'].includes(raw.notice) ? raw.notice : null;
   s.lastBackup = date(raw.lastBackup);
   if (raw.daily && date(raw.daily.date)) s.daily = { date: raw.daily.date, answers: ids(DAILY, raw.daily.answers) };
   s.log = (Array.isArray(raw.log) ? raw.log : [])
@@ -63,6 +64,22 @@ export function save(state) {
   }
 }
 
+/** Rozdělané cvičení bez plošiny, aby šlo pokračovat i po zavření aplikace. */
+export function saveResume(r) {
+  try { if (r) localStorage.setItem(RESUME, JSON.stringify(r)); else localStorage.removeItem(RESUME); } catch { /* jen pohodlí, bez zápisu se obejde */ }
+}
+
+/** Platí jen dnes a jen pro stejně dlouhý trénink stejného typu. */
+export function loadResume(todayIso, type, count) {
+  try {
+    const r = JSON.parse(localStorage.getItem(RESUME));
+    const ok = r?.date === todayIso && r.type === type && r.count === count && type !== 'plate'
+      && Number.isInteger(r.i) && r.i > 0 && r.i < count && num(r.ms, 0, 86400000) !== null;
+    return ok ? { i: r.i, ms: r.ms } : null;
+  } catch { return null; }
+}
+
 export function wipe() {
+  saveResume(null);
   localStorage.removeItem(KEY);
 }

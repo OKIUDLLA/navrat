@@ -19,6 +19,11 @@ export class Countdown {
     this.stop();
   }
 
+  add(seconds) {
+    this.total += seconds * 1000;
+    if (this.running) this.end += seconds * 1000; else this.left += seconds * 1000;
+  }
+
   stop() {
     clearInterval(this.handle);
     this.end = null;
