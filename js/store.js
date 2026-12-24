@@ -8,7 +8,7 @@ const RESUME = 'navrat.session';
 export const EMPTY = {
   v: 1, ready: false, birthDate: null, birthType: 'vaginal', healed: false, clearance: false,
   plateClearance: false, plateAsk: false, pregnant: false, redFlags: [], doctorFirst: [], plateNo: [], pelvic: [],
-  displayMax: null, setup: null, gear: null, loads: {}, sound: true, phase: 1, phaseStart: null, notice: null,
+  displayMax: null, setup: null, gear: null, loads: {}, sound: true, phase: 1, best: 1, phaseStart: null, notice: null,
   daily: null, log: [], pelvicDone: {}, weights: [], lastBackup: null,
 };
 
@@ -30,6 +30,7 @@ export function normalize(raw) {
   s.pelvic = ids(PELVIC, raw.pelvic);
   s.displayMax = DISPLAY_MAX.includes(raw.displayMax) ? raw.displayMax : null;
   s.phase = [1, 2, 3].includes(raw.phase) ? raw.phase : 1;
+  s.best = Math.max(s.phase, [1, 2, 3].includes(raw.best) ? raw.best : 1);
   s.phaseStart = date(raw.phaseStart);
   s.notice = ['watch', 'back', 'paused', 'bleeding'].includes(raw.notice) ? raw.notice : null;
   s.gear = Array.isArray(raw.gear) ? ids(GEAR, raw.gear) : null; // null = ještě se neptalo

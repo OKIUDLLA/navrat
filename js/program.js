@@ -262,3 +262,32 @@ export function weightTrend(weights, todayIso) {
   const den = pts.reduce((a, p) => a + (p.x - mx) ** 2, 0);
   return (pts.reduce((a, p) => a + (p.x - mx) * (p.y - my), 0) / den) * 7;
 }
+
+const best120 = (log) => log.some((l) => {
+  const sum = log.filter((x) => ['walk', 'strength'].includes(x.type) && daysBetween(x.date, l.date) >= 0 && daysBetween(x.date, l.date) < 7).reduce((s, x) => s + x.min, 0);
+  return sum >= 120;
+});
+
+/** Milníky. Jednou dosažený nezmizí ani po návratu o fázi zpět, vynechané dny nic neodebírají. */
+export function milestones(state) {
+  const log = state.log ?? [];
+  const n = log.filter((l) => TRAINING.includes(l.type)).length;
+  const best = Math.max(state.best ?? 1, state.phase ?? 1);
+  return [
+    ['První pohyb v aplikaci', log.length >= 1],
+    ['První trénink', n >= 1],
+    ['5 chvilek uvolnění', log.filter((l) => l.type === 'mobility').length >= 5],
+    ['10 tréninků', n >= 10],
+    ['120 minut pohybu za týden', best120(log)],
+    ['Fáze Základ', best >= 2],
+    ['25 tréninků', n >= 25],
+    ['Fáze Síla', best >= 3],
+    ['50 tréninků', n >= 50],
+  ].map(([label, done]) => ({ label, done }));
+}
+
+/** Milníky, které přibyly dneškem. */
+export function freshMilestones(state, todayIso) {
+  const before = milestones({ ...state, log: (state.log ?? []).filter((l) => l.date !== todayIso) });
+  return milestones(state).filter((m, i) => m.done && !before[i].done).map((m) => m.label);
+}

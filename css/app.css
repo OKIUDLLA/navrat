@@ -56,7 +56,7 @@ progress::-moz-progress-bar { background: var(--gold); }
 .field { display: block; font-weight: 600; margin-bottom: .75rem; }
 .field input { display: block; width: 100%; min-height: 3rem; margin-top: .25rem; padding: .5rem .75rem; font: inherit; font-weight: 400; color: var(--ink); background: var(--raised); border: 1.5px solid var(--soft); border-radius: .625rem; }
 /* Safari dává poli s datem vlastní šířku a středí text. */
-.field input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; text-align: left; }
+.field input:is([type=date], [type=time], [type=search]) { -webkit-appearance: none; appearance: none; min-width: 0; text-align: left; }
 .field input::-webkit-date-and-time-value { text-align: left; }
 /* Návrat zůstává na dosah i v dlouhém seznamu. */
 .stay { position: sticky; bottom: calc(1rem + env(safe-area-inset-bottom)); }
@@ -125,6 +125,9 @@ progress::-moz-progress-bar { background: var(--gold); }
 .month .mobility, .legend .mobility { background: #C9A7C7; box-shadow: none; }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .9375rem; }
 .legend i { display: inline-block; width: .875rem; height: .875rem; border-radius: .25rem; margin-right: .375rem; }
+.miles { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+.miles li { margin: 0; padding: .5rem .875rem; border-radius: 2rem; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--soft); font-size: .9375rem; }
+.miles .got { background: var(--gold); box-shadow: none; color: #12282B; font-weight: 600; }
 .path { list-style: none; padding: 0; }
 .path li { position: relative; padding: 0 0 1rem 2rem; margin: 0; color: var(--soft); }
 .path li::before { content: ''; position: absolute; left: 0; top: .2rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--ground); box-shadow: inset 0 0 0 2.5px var(--line); z-index: 1; }

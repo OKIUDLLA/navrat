@@ -3,6 +3,7 @@ import * as P from './program.js';
 import { EXERCISES, GEAR, GROUPS, blockReason, figure } from './exercises.js';
 import { NEEDS, SETS, build, setReason } from './workouts.js';
 import { ARTICLES, TOPICS } from './content.js';
+import { WEEKDAYS, ics } from './reminder.js';
 import { FOODS, tipOf } from './tips.js';
 import { EMPTY, load, loadResume, normalize, save, saveResume, wipe } from './store.js';
 import { Countdown, keepAwake, signal, unlockSound } from './timer.js';
@@ -197,7 +198,7 @@ function planCard(ev, answers) {
       <button class="quiet" data-act="recheck">Změnilo se to</button><button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
   }
   if (P.trainedToday(state.log, today())) {
-    return `<section class="card"><h2>Dnes máš odcvičeno</h2><p>Sval sílí při odpočinku. Jestli máš chuť na víc, jdi se projít.</p>
+    return `<section class="card"><h2>Dnes máš odcvičeno</h2>${freshNote()}<p>Sval sílí při odpočinku. Jestli máš chuť na víc, jdi se projít.</p>
       <button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
   }
   const done = state.log.some((l) => l.date === today() && l.type === p.type);
@@ -221,6 +222,8 @@ const savedStep = (p) => loadResume(today(), p.type, p.steps.length, stepsKey(p.
 
 const needs = () => `<section><h2>Co dnes potřebuješ?</h2><p>Krátké sestavy navíc, když máš chuť nebo jsi ztuhlá od nošení.</p>
   <div class="row">${NEEDS.map(([id, l]) => `<button class="chip ghosted" data-act="need" data-id="${id}">${l}</button>`).join('')}</div></section>`;
+
+const freshNote = () => P.freshMilestones(state, today()).slice(-1).map((m) => `<p class="done">Nový milník: ${m}</p>`).join('');
 
 function advanceCard(ev) {
   if (ev.level === 'light' || !P.advance(state, today()).ready) return '';
@@ -538,6 +541,7 @@ function screenProgress() {
       <p>Aktivní dny: ${w.days}, cíl jsou aspoň 4. Počítá se svižná chůze a posilování. Čas na plošině ne, ten je navíc: ${w.plate} ze 3.</p>`}</section>
     <section><h2>Poslední čtyři týdny</h2><div class="month" role="img" aria-label="Počet dní s pohybem: ${days.filter((d) => kind(d) !== 'none').length} z 28">${days.map((d) => `<i class="${kind(d)}"></i>`).join('')}</div>
       <p class="legend">${['plate', 'strength', 'walk', 'light', 'mobility'].map((k) => `<span><i class="${k}"></i>${names[k]}</span>`).join('')}</p></section>
+    <section><h2>Milníky</h2><ul class="miles">${P.milestones(state).map((m) => `<li class="${m.done ? 'got' : ''}">${m.label}<span class="sr">${m.done ? ', splněno' : ', zatím ne'}</span></li>`).join('')}</ul></section>
     <section><h2>Cesta programem</h2><ol class="path">${[0, 1, 2, 3].map((n) => { const cur = light ? 0 : state.phase; return `<li class="${n < cur ? 'past' : n === cur ? 'now' : ''}" ${n === cur ? 'aria-current="step"' : ''}><b>${P.PHASES[n].name}</b><span>${P.PHASES[n].aim}</span></li>`; }).join('')}</ol>
       ${!light && adv.needs.length ? `<p>Do další fáze: ${adv.needs.join(', ')}.</p>` : ''}</section>
     <section><h2>Váha a pas</h2><p>Nepovinné. Stačí jednou týdně, ráno.</p>${weightChart(state.weights)}
@@ -580,11 +584,24 @@ const screenInfo = () => `<div class="page"><h1>Rady</h1>
     <button class="quiet" data-act="sound-test">Vyzkoušet zvuk</button>
     <button class="quiet" data-act="setup">Změnit zdravotní odpovědi a plošinu</button></section>
   <section><h2>Pomůcky doma</h2><form data-form="gear">${gearChecks()}<button class="quiet">Uložit pomůcky</button><p class="done" role="status"></p></form></section>
+  <section><h2>Připomínka do kalendáře</h2><p>Vyber dny a čas. Telefon ti pak připomene chvilku pro sebe, zrušíš ji v kalendáři.</p>
+    <form data-form="remind"><div class="checks">${WEEKDAYS.map(([d, l]) => `<label class="check"><input type="checkbox" name="day" value="${d}"><span>${l}</span></label>`).join('')}</div>
+    <label class="field">Čas<input type="time" name="time" value="10:00" required></label><button class="quiet">Přidat do kalendáře</button><p class="error" role="alert"></p></form></section>
+  <section><h2>Pro fyzioterapeuta</h2><p>Seznam všech cviků podle fází, ať ho může projít a škrtnout, co se pro tebe nehodí.</p>
+    <button class="quiet" data-act="physio">Otevřít seznam cviků</button></section>
   <section><h2>Tvoje data</h2><p>Jsou jen v tomto telefonu. Bez zálohy o ně přijdeš, když smažeš data prohlížeče.${state.lastBackup ? ` Poslední záloha: ${czDate(state.lastBackup)}.` : ''}</p>
     <button class="quiet" data-act="export">Stáhnout zálohu</button>
     <label class="quiet file">Obnovit ze zálohy<input type="file" accept="application/json,.json" data-act="import"></label>
     <button class="quiet alarm" data-act="wipe">Smazat všechna data</button><p class="error" role="alert"></p></section>
   <p class="small">Aplikace není zdravotnický prostředek. Při pochybnostech rozhoduje lékař nebo fyzioterapeut.</p></div>`;
+
+/** Podklad ke kontrole. Bez osobních údajů, jen cviky a dávky. */
+const physioList = () => [0, 1, 2, 3].map((n) => [P.PHASES[n].name, Object.values(EXERCISES).filter((e) => e.min === n).map((e) => `${e.name}: ${doseText(e)}${e.load ? ', se závažím' : ''}${e.plate ? ', na plošině' : ''}`)]);
+
+const screenPhysio = () => `<div class="page"><h1>Cviky ke kontrole</h1><p>Aplikace pro návrat ke cvičení po porodu. Kolo na vibrační plošině trvá minutu, nejvýš 60 % rychlosti a třikrát týdně. Fáze Síla začíná nejdřív ${P.PHASE3_WEEKS} týdnů po porodu.</p>
+  <button class="main" data-act="physio-send">Poslat seznam</button>
+  ${physioList().map(([t, l]) => `<section><h2>${t}</h2><ul>${l.map((x) => `<li>${x}</li>`).join('')}</ul></section>`).join('')}
+  <button class="quiet" data-act="close">Zpět</button></div>`;
 
 const screenWipe = () => `<div class="page"><h1>Smazat všechna data?</h1><p>Zmizí odpovědi, tréninky i váha. Vrátit to nejde.</p>
   <button class="main danger" data-act="wipe-ok">Smazat všechna data</button><button class="quiet" data-act="close">Nechat</button></div>`;
@@ -592,7 +609,7 @@ const screenWipe = () => `<div class="page"><h1>Smazat všechna data?</h1><p>Zmi
 /* ---------- Vykreslení a události ---------- */
 
 const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cvičení', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Rady', screenInfo] };
-const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, set: screenSet, wipe: screenWipe };
+const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, set: screenSet, physio: screenPhysio, wipe: screenWipe };
 
 /** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami.
  * Dvakrát kvůli dvojicím („a s“); lookbehind by na iOS před 16.4 shodil celou aplikaci. */
@@ -631,6 +648,20 @@ function rerender() {
   if (act) root.querySelector(`[data-act="${act}"]${min ? `[data-min="${min}"]` : ''}${id ? `[data-id="${id}"]` : ''}:not(:disabled)`)?.focus({ preventScroll: true });
 }
 
+/** Aplikace z plochy iPhonu soubory nestahuje spolehlivě, nabídka Sdílet je umí předat dál. Vrací false, když sdílení zruší. */
+async function deliver(text, name, type) {
+  const file = new File([text], name, { type });
+  if (ios && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return true; } catch { return false; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return true;
+}
+
 const ACTIONS = {
   tab: (el) => { tab = el.dataset.id; advice = ''; go(null); },
   setup: openSetup,
@@ -650,7 +681,7 @@ const ACTIONS = {
   end: () => { togglePause(true); go('end'); },
   resume: () => { unlockSound(); view = { name: 'session' }; render(); focusTitle(); session.timer?.start(); },
   'end-ok': finishSession,
-  advance: () => { if (P.advance(state, today()).ready) { commit({ phase: state.phase + 1, phaseStart: today() }); render(); } },
+  advance: () => { if (P.advance(state, today()).ready) { commit({ phase: state.phase + 1, best: Math.max(state.best, state.phase + 1), phaseStart: today() }); render(); } },
   pelvic: () => { const t = today(); commit({ pelvicDone: { ...state.pelvicDone, [t]: Math.min(3, (state.pelvicDone[t] ?? 0) + 1) } }); rerender(); },
   'pelvic-undo': () => { const p = { ...state.pelvicDone }; const t = today(); if (p[t] > 1) p[t] -= 1; else delete p[t]; commit({ pelvicDone: p }); rerender(); },
   walk: (el) => { commit({ log: [...state.log, { type: 'walk', date: today(), min: +el.dataset.min, symptoms: [] }] }); rerender(); },
@@ -663,24 +694,13 @@ const ACTIONS = {
   lib: (el) => { libGroup = el.dataset.id; rerender(); showFilter(); },
   'weight-del': (el) => { commit({ weights: state.weights.filter((_, i) => i !== +el.dataset.i) }); rerender(); },
   export: async () => {
-    const name = `navrat-zaloha-${today()}.json`;
     const text = JSON.stringify({ ...state, lastBackup: today() }, null, 2);
-    // Aplikace z plochy iPhonu soubory nestahuje spolehlivě, nabídka Sdílet je umí uložit do Souborů.
-    const file = new File([text], name, { type: 'application/json' });
-    if (ios && navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file] }); } catch { return; }
-      commit({ lastBackup: today() });
-      rerender();
-      return;
-    }
+    if (!await deliver(text, `navrat-zaloha-${today()}.json`, 'application/json')) return;
     commit({ lastBackup: today() });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file);
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     rerender();
   },
+  physio: () => go('physio', { back: view, y: window.scrollY }),
+  'physio-send': () => deliver(`Cviky ke kontrole, aplikace Návrat\n\n${physioList().map(([t, l]) => `${t}\n${l.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}\n`, 'cviky-ke-kontrole.txt', 'text/plain'),
   wipe: () => go('wipe'),
   'wipe-ok': () => { wipe(); state = structuredClone(EMPTY); tab = 'dnes'; go(null); },
 };
@@ -734,6 +754,11 @@ const FORMS = {
   gear: (form) => {
     commit({ gear: picked(form, 'gear') });
     if (tab === 'info') form.querySelector('[role=status]').textContent = 'Uloženo.'; else rerender();
+  },
+  remind: (form) => {
+    const text = ics(picked(form, 'day'), String(new FormData(form).get('time')), today());
+    form.querySelector('.error').textContent = text ? '' : 'Vyber aspoň jeden den a čas.';
+    if (text) deliver(text, 'navrat-pripominka.ics', 'text/calendar');
   },
   after: (form) => {
     const loads = { ...state.loads };
