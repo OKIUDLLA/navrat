@@ -80,6 +80,8 @@ progress::-moz-progress-bar { background: var(--gold); }
 .error:empty { display: none; }
 .habits { display: grid; gap: 1.5rem; }
 .habits p { margin-bottom: .5rem; }
+.tip p { padding-left: 1rem; border-left: 5px solid var(--gold); font-size: 1.125rem; }
+[hidden] { display: none; }
 .status { padding-top: 1.5rem; border-top: 1px solid var(--line); }
 .stop h1 { color: var(--alarm); font-size: 2.5rem; }
 .stop ul { padding: 1rem 1rem .75rem 2.25rem; background: var(--alarm-bg); border-radius: 1rem; font-weight: 600; }
@@ -148,7 +150,7 @@ details[open] { padding-bottom: .5rem; }
 .file:focus-within { outline: 3px solid var(--gold-ink); }
 
 nav { position: fixed; inset: auto 0 0; z-index: 2; display: flex; justify-content: center; padding-bottom: env(safe-area-inset-bottom); background: var(--raised); border-top: 1px solid var(--line); }
-nav button { flex: 0 1 8rem; min-height: 3.75rem; border: 0; background: none; color: var(--soft); font-size: 1rem; }
+nav button { flex: 0 1 8rem; min-height: 3.75rem; border: 0; background: none; color: var(--soft); font-size: min(1rem, 4.8vw); padding: 0 .125rem; }
 nav [aria-current] { color: var(--ink); box-shadow: inset 0 4px var(--gold); }
 
 .session { min-height: 100dvh; display: flex; flex-direction: column; padding: calc(1.25rem + env(safe-area-inset-top)) 1.25rem calc(1rem + env(safe-area-inset-bottom)); }

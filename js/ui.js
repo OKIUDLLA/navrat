@@ -2,7 +2,8 @@ import * as S from './safety.js';
 import * as P from './program.js';
 import { EXERCISES, GEAR, GROUPS, blockReason, figure } from './exercises.js';
 import { NEEDS, SETS, build, setReason } from './workouts.js';
-import { INFO } from './content.js';
+import { ARTICLES, TOPICS } from './content.js';
+import { FOODS, tipOf } from './tips.js';
 import { EMPTY, load, loadResume, normalize, save, saveResume, wipe } from './store.js';
 import { Countdown, keepAwake, signal, unlockSound } from './timer.js';
 
@@ -167,6 +168,7 @@ function screenToday() {
     ${daily ? planCard(ev, daily) : dailyForm()}
     ${advanceCard(ev)}
     ${gearCard(ev)}
+    <section class="tip"><h2>Tip na dnes</h2><p>${tipOf(t, phase, ev.level === 'plate')}</p></section>
     ${needs()}
     ${habits(t)}
     ${backupCard(t)}
@@ -217,7 +219,7 @@ function planCard(ev, answers) {
 const stepsKey = (steps) => steps.map((s) => s.ex).join();
 const savedStep = (p) => loadResume(today(), p.type, p.steps.length, stepsKey(p.steps));
 
-const needs = () => `<section><h2>Co dnes potřebuješ?</h2><p>Krátké sestavy navíc, když máš chuť nebo tě něco bolí od nošení.</p>
+const needs = () => `<section><h2>Co dnes potřebuješ?</h2><p>Krátké sestavy navíc, když máš chuť nebo jsi ztuhlá od nošení.</p>
   <div class="row">${NEEDS.map(([id, l]) => `<button class="chip ghosted" data-act="need" data-id="${id}">${l}</button>`).join('')}</div></section>`;
 
 function advanceCard(ev) {
@@ -504,7 +506,7 @@ const gearChecks = () => checks(GEAR, state.gear ?? ['band'], 'gear');
 
 /** Zeptá se jednou, jakmile smí cvičit víc než klidný režim. */
 const gearCard = (ev) => (ev.level === 'light' || state.gear ? '' : `<form class="card" data-form="gear"><h2>Co máš doma na cvičení?</h2>
-  <p>Aplikace podle toho vybere cviky. Změnit to můžeš v Info.</p>${gearChecks()}<button class="main">Uložit pomůcky</button></form>`);
+  <p>Aplikace podle toho vybere cviky. Změnit to můžeš v záložce Rady.</p>${gearChecks()}<button class="main">Uložit pomůcky</button></form>`);
 
 function weightChart(ws) {
   const pts = ws.slice(-20);
@@ -545,7 +547,34 @@ function screenProgress() {
       ${state.weights.length ? `<ul class="list">${state.weights.map((x, i) => [x, i]).slice(-5).reverse().map(([x, i]) => `<li><span>${czDate(x.date)}</span><span>${kg(x.kg)} kg${x.waist ? `, pas ${kg(x.waist)} cm` : ''}</span><button class="chip ghosted" data-act="weight-del" data-i="${i}" aria-label="Smazat záznam z ${czDate(x.date)}">Smazat</button></li>`).join('')}</ul>` : ''}</section></div>`;
 }
 
-const screenInfo = () => `<div class="page"><h1>Info</h1>${INFO.map(([t, h]) => `<details><summary>${t}</summary>${h}</details>`).join('')}
+const foods = () => FOODS.map(([t, list]) => `<details><summary>Jednou rukou: ${t.toLowerCase()}</summary><ul>${list.map((f) => `<li>${f}</li>`).join('')}</ul>
+  <p class="small">Nápady bez kalorií. Vynech, na co máš alergii ty nebo miminko.</p></details>`).join('');
+
+let advice = '';
+
+/** Hledání bez háčků a čárek, aby stačilo napsat „zada“. */
+const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Skryje články, které hledání neodpovídají. Mění jen viditelnost, aby políčko neztratilo kurzor. */
+function filterAdvice() {
+  const words = plain(advice).split(/\s+/).filter(Boolean);
+  let found = 0;
+  for (const s of root.querySelectorAll('[data-topic]')) {
+    let here = 0;
+    for (const d of s.querySelectorAll('details')) {
+      const text = plain(d.textContent);
+      d.hidden = !words.every((w) => text.includes(w));
+      if (!d.hidden) here += 1;
+    }
+    s.hidden = !here;
+    found += here;
+  }
+  root.querySelector('#found').textContent = !words.length ? '' : found ? `Nalezeno: ${found}` : 'Nic takového tu není. Zkus jiné slovo.';
+}
+
+const screenInfo = () => `<div class="page"><h1>Rady</h1>
+  <label class="field">Hledat<input type="search" data-act="advice" value="${esc(advice)}" autocomplete="off" placeholder="třeba záda, jizva, káva"></label><p class="small" id="found" role="status"></p>
+  ${TOPICS.map(([id, title]) => `<section data-topic="${id}"><h2>${title}</h2>${ARTICLES.filter(([k]) => k === id).map(([, t, h]) => `<details><summary>${t}</summary>${h}</details>`).join('')}${id === 'food' ? foods() : ''}</section>`).join('')}
   <section><h2>Nastavení</h2>
     <label class="check"><input type="checkbox" data-act="sound" ${state.sound ? 'checked' : ''}><span>Zvukové signály (vypni, když miminko spí)</span></label>
     <button class="quiet" data-act="sound-test">Vyzkoušet zvuk</button>
@@ -562,7 +591,7 @@ const screenWipe = () => `<div class="page"><h1>Smazat všechna data?</h1><p>Zmi
 
 /* ---------- Vykreslení a události ---------- */
 
-const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cvičení', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Info', screenInfo] };
+const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cvičení', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Rady', screenInfo] };
 const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, set: screenSet, wipe: screenWipe };
 
 /** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami.
@@ -603,7 +632,7 @@ function rerender() {
 }
 
 const ACTIONS = {
-  tab: (el) => { tab = el.dataset.id; go(null); },
+  tab: (el) => { tab = el.dataset.id; advice = ''; go(null); },
   setup: openSetup,
   browse: () => { keepDraft(); go('browse', { back: view }); },
   speed: () => go('speed'),
@@ -659,6 +688,10 @@ const ACTIONS = {
 root.addEventListener('click', (e) => {
   const el = e.target.closest('button[data-act]');
   if (el && !el.disabled) ACTIONS[el.dataset.act]?.(el);
+});
+
+root.addEventListener('input', (e) => {
+  if (e.target.dataset.act === 'advice') { advice = e.target.value; filterAdvice(); }
 });
 
 root.addEventListener('change', async (e) => {

@@ -242,7 +242,7 @@ export function blockReason(id, state, level) {
   if (ex.min > (state.phase || 1)) return `Na řadu přijde ve fázi ${['Hojení', 'Návrat', 'Základ', 'Síla'][ex.min]}.`;
   if ((ex.load || ex.strain) && (state.pelvic?.length || state.notice)) return 'Počká, dokud máš potíže s pánevním dnem, břichem nebo po cvičení.';
   const missing = (ex.gear ?? []).find((g) => !(state.gear ?? ['band']).includes(g));
-  if (missing) return `Potřebuješ: ${GEAR.find((g) => g.id === missing).label.toLowerCase()}. Pomůcky nastavíš v Info.`;
+  if (missing) return `Potřebuješ: ${GEAR.find((g) => g.id === missing).label.toLowerCase()}. Pomůcky nastavíš v záložce Rady.`;
   return null;
 }
 
