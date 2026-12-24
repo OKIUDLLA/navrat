@@ -37,10 +37,16 @@ export function pctToLevel(pct, displayMax) {
   return Math.max(1, Math.floor((displayMax * Math.min(pct, HARD_MAX.pct)) / 100 + 1e-9));
 }
 
+/** Potíže hned po cvičení i ty, které se ozvaly do dalšího dne. */
+const trouble = (l) => Boolean(l.symptoms?.length || l.late?.length);
+
 const plateLogs = (log) => log.filter((l) => l.type === 'plate');
 const plateDates = (log, todayIso) => [...new Set(plateLogs(log).map((l) => l.date))].filter((d) => d <= todayIso).sort();
 
 /** Kolik tréninků na plošině je potřeba, než se smí přejít na dávku fáze 2 a 3. */
+/** Nejvyšší zvýšení rychlosti mezi dvěma tréninky, v procentech rozsahu. */
+export const MAX_RISE = 5;
+
 export const PLATE_CAP = [0, 0, 6, 15];
 
 /** Tréninky od poslední pauzy 14+ dní. gap říká, zda taková pauza vůbec byla. */
@@ -60,7 +66,7 @@ function sinceGap(dates, todayIso) {
  */
 export function dose(state, todayIso, { short = false } = {}) {
   const dates = plateDates(state.log ?? [], todayIso);
-  const bad = new Set(plateLogs(state.log ?? []).filter((l) => l.symptoms?.length).map((l) => l.date));
+  const bad = new Set(plateLogs(state.log ?? []).filter((l) => trouble(l)).map((l) => l.date));
   const good = dates.filter((d) => !bad.has(d));
   const wanted = Math.min(3, Math.max(1, state.phase || 1));
   let phase = wanted;
@@ -78,7 +84,10 @@ export function dose(state, todayIso, { short = false } = {}) {
   }
   const p = PHASES[phase];
   const step = Math.min(p.ramp.length - 1, Math.max(0, Math.floor(done / HARD_MAX.perWeek)));
-  const pct = Math.min(p.ramp[step], HARD_MAX.pct);
+  // Ani po pauze nebo změně fáze neskočí rychlost o víc než jeden stupínek, po potížích vůbec.
+  const last = plateLogs(state.log ?? []).filter((l) => l.date <= todayIso).at(-1);
+  const ceiling = last?.pct ? last.pct + (trouble(last) ? 0 : MAX_RISE) : HARD_MAX.pct;
+  const pct = Math.min(p.ramp[step], ceiling, HARD_MAX.pct);
   const sets = Math.min(short ? Math.ceil(p.sets * 0.6) : p.sets, HARD_MAX.sets);
   return { phase, returning, pct, sets, level: pctToLevel(pct, state.displayMax) };
 }
@@ -119,7 +128,7 @@ export function easeReason(log, todayIso) {
   const last = log.filter((l) => TRAINING.includes(l.type) && l.date <= todayIso).at(-1);
   if (!last) return null;
   if (daysBetween(last.date, todayIso) >= GAP_DAYS) return 'gap';
-  return last.symptoms?.length ? 'symptoms' : null;
+  return trouble(last) ? 'symptoms' : null;
 }
 
 const EASE = { symptoms: 'Dnes zkráceně, protože se po minulém cvičení objevily potíže.', gap: 'Po delší pauze dnes stačí kratší trénink.' };
@@ -131,18 +140,22 @@ export function plan(state, level, tired, todayIso) {
   const phase = Math.min(3, Math.max(1, state.phase || 1));
   if (level === 'stop' || level === 'rest') return { type: level, steps: [], why: null };
   if (level === 'light') return { type: 'light', steps: LIGHT, why: null };
+  const ago = new Set((state.log ?? []).filter((l) => l.type === 'strength').map((l) => daysBetween(l.date, todayIso)).filter((d) => d >= 0 && d < 7));
+  // S plošinou stačí posilování 2× týdně, bez ní 3×.
+  const cap = level === 'plate' ? 2 : 3;
+  const strengthFree = !ago.has(0) && !ago.has(1) && ago.size < cap;
   let why = null;
   if (level === 'plate') {
     why = plateRestReason(state.log ?? [], todayIso);
+    // Hlavní práci dělá posilování, proto se s plošinou střídá i při cvičení jen párkrát týdně.
+    const last = (state.log ?? []).filter((l) => TRAINING.includes(l.type) && l.date <= todayIso).at(-1);
+    if (!why && last?.type === 'plate' && strengthFree) why = 'Minule byla plošina, dnes je na řadě posilování. To tě vrací do formy nejvíc.';
     if (!why) {
       const d = dose(state, todayIso, { short });
       return { type: 'plate', dose: d, steps: plateSteps(d), ease, why: d.returning ? 'Po delší pauze začínáš o stupeň mírněji.' : null };
     }
   }
-  const ago = new Set((state.log ?? []).filter((l) => l.type === 'strength').map((l) => daysBetween(l.date, todayIso)).filter((d) => d >= 0 && d < 7));
-  // S plošinou stačí posilování 2× týdně, bez ní 3×.
-  const cap = level === 'plate' ? 2 : 3;
-  if (ago.has(0) || ago.has(1) || ago.size >= cap) {
+  if (!strengthFree) {
     return { type: 'walk', steps: [T('walk', 1200), R('pelvic', 10)], why: 'Svaly po posilování potřebují volno. Dnes stačí procházka.' };
   }
   return { type: 'strength', steps: strengthSteps(phase, short), ease, why };
@@ -170,7 +183,7 @@ export function advance(state, todayIso) {
   if (days > 0) needs.push(`ještě ${days} ${days === 1 ? 'den' : days < 5 ? 'dny' : 'dní'} v této fázi`);
   const n = PHASE_SESSIONS - inPhase.length;
   if (n > 0) needs.push(`ještě ${n} ${n === 1 ? 'trénink' : n < 5 ? 'tréninky' : 'tréninků'}`);
-  const sick = log.some((l) => l.symptoms?.length && daysBetween(l.date, todayIso) < 7);
+  const sick = log.some((l) => trouble(l) && daysBetween(l.date, todayIso) < 7);
   if (sick) needs.push('týden bez potíží po cvičení');
   if (phase === 2) {
     const w = weeksSince(state.birthDate, todayIso);
@@ -192,12 +205,31 @@ export function afterFeedback(state, todayIso) {
   const latest = (state.log ?? []).at(-1);
   // Silnější krvácení znamená, že tělo ještě není zhojené: zpět do klidného režimu, dokud to sama nezmění.
   if (latest?.symptoms?.includes('bleedmore')) return { ...state, healed: false, notice: 'bleeding' };
-  if (latest && !TRAINING.includes(latest.type)) return { ...state, notice: latest.symptoms?.length ? 'watch' : state.notice ?? null };
+  if (latest && !TRAINING.includes(latest.type)) return { ...state, notice: trouble(latest) ? 'watch' : state.notice ?? null };
   const last = (state.log ?? []).filter((l) => TRAINING.includes(l.type) && l.date >= state.phaseStart).slice(-3);
-  const bad = last.filter((l) => l.symptoms?.length).length;
-  if (bad < 2) return { ...state, notice: last.at(-1)?.symptoms?.length ? 'watch' : null };
+  const bad = last.filter((l) => trouble(l)).length;
+  if (bad < 2) return { ...state, notice: latest && trouble(latest) ? 'watch' : null };
   if (state.phase > 1) return { ...state, phase: state.phase - 1, phaseStart: todayIso, notice: 'back' };
   return { ...state, plateClearance: false, phaseStart: todayIso, notice: 'paused' };
+}
+
+const LATE = { pelvic: 'heavy', pain: 'pain' };
+
+/**
+ * Únik, tíha nebo bolest se často ozvou až druhý den. Dnešní odpovědi se proto připíšou
+ * poslednímu tréninku ze včerejška. Oprava odpovědi připsané potíže zase odebere.
+ */
+export function lateFeedback(state, answers, todayIso) {
+  const log = state.log ?? [];
+  const i = log.findLastIndex((l) => TRAINING.includes(l.type) && daysBetween(l.date, todayIso) === 1);
+  if (i < 0) return state;
+  const late = Object.keys(LATE).filter((k) => answers.includes(k)).map((k) => LATE[k]);
+  if (!late.length && !log[i].late?.length) return state;
+  const next = { ...state, log: log.map((l, j) => (j === i ? { ...l, late } : l)) };
+  if (log[i].symptoms?.length) return next; // potíže už se počítaly hned po cvičení
+  // Hodnotí se jen tréninky; dnešní chůze zapsaná před odpovědí výsledek nemění.
+  const seen = afterFeedback({ ...next, log: next.log.slice(0, i + 1) }, todayIso);
+  return { ...seen, log: next.log };
 }
 
 /** Součty za posledních 7 dní včetně dneška. Čas na plošině se nezapočítává. */

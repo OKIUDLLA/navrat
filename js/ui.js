@@ -136,6 +136,7 @@ function screenToday() {
     if (state.redFlags.length) return stopScreen(state.redFlags);
     return `<div class="page"><h1>Teď ne</h1><p>${ev.reasons[0]}</p><button class="quiet" data-act="setup">Změnit odpovědi</button></div>`;
   }
+  if (!session && state.log.some((l) => l.open)) return screenAfter('Minulé cvičení na plošině se přerušilo. ');
   if (ev.level !== 'light' && !state.phaseStart) commit({ phaseStart: t });
   const phase = ev.level === 'light' ? 0 : state.phase;
   const head = `<header class="hero"><p>${plural(ev.weeks, 'týden', 'týdny', 'týdnů')} od porodu</p>
@@ -232,7 +233,7 @@ function startSession(from = { i: 0, ms: 0 }) {
   unlockSound();
   keepAwake(true);
   const p = currentPlan();
-  session = { type: p.type, steps: p.steps, i: from.i, timer: null, stamp: Date.now() - from.ms, plateDone: 0, est: P.minutes(p.steps) };
+  session = { type: p.type, pct: p.dose?.pct, steps: p.steps, i: from.i, timer: null, stamp: Date.now() - from.ms, plateDone: 0, est: P.minutes(p.steps) };
   view = { name: 'session' };
   enterStep();
 }
@@ -269,7 +270,7 @@ function enterStep() {
 function countPlate() {
   session.plateDone += 1;
   if (session.plateDone > 1) return;
-  session.entry = { type: 'plate', date: today(), min: 1, symptoms: [] };
+  session.entry = { type: 'plate', date: today(), min: 1, symptoms: [], pct: session.pct, open: true };
   commit({ log: [...state.log, session.entry] });
 }
 
@@ -358,18 +359,23 @@ const screenEnd = () => `<div class="session"><h1>Ukončit cvičení?</h1>${sess
   <button class="main" data-act="end-ok">Ukončit a uložit</button><button class="quiet" data-act="resume">Pokračovat ve cvičení</button>
   <button class="quiet alarm" data-act="red">Mám varovný příznak</button></div>`;
 
-const screenAfter = () => `<form class="page" data-form="after"><h1>Jak se cítíš po cvičení?</h1>
-  <p>Zaškrtni, co se objevilo během cvičení nebo hned po něm. Podle toho se upraví další tréninky.</p>${checks(P.AFTER, [], 'after')}
+const screenAfter = (intro = '') => `<form class="page" data-form="after"><h1>Jak se cítíš po cvičení?</h1>
+  <p>${intro}Zaškrtni, co se objevilo během cvičení nebo hned po něm. Podle toho se upraví další tréninky.</p>${checks(P.AFTER, [], 'after')}
   <button class="main">Uložit</button><button type="button" class="quiet alarm" data-act="red">Mám varovný příznak</button></form>`;
 
 /** Zapíše trénink. Krátce přerušený se uloží taky, jen s menším časem. */
 function logSession(symptoms) {
-  if (!session) return;
-  const { type, min, plateDone, entry: early } = session;
+  if (!session) {
+    // Aplikace se zavřela uprostřed plošiny: potíže se doplní k už zapsanému tréninku.
+    const open = state.log.find((l) => l.open);
+    if (open) session = { type: open.type, pct: open.pct, min: open.min, plateDone: 1, entry: open };
+    else return;
+  }
+  const { type, min, plateDone, pct, entry: early } = session;
   session = null;
   saveResume(null);
   if (type === 'plate' && !plateDone && !symptoms.length) return;
-  const entry = { type, date: early?.date ?? today(), min: min ?? 1, symptoms };
+  const entry = { type, date: early?.date ?? today(), min: min ?? 1, symptoms, ...(pct && { pct }) };
   const next = { ...state, log: [...state.log.filter((l) => l !== early), entry] };
   commit(P.afterFeedback(next, today()));
 }
@@ -557,7 +563,7 @@ const FORMS = {
       go(null);
     } else { view.step += 1; go('setup', view); }
   },
-  daily: (form) => { commit({ daily: { date: today(), answers: picked(form, 'daily') } }); render(); focusTitle(); },
+  daily: (form) => { const a = picked(form, 'daily'); const t = today(); commit({ ...P.lateFeedback(state, a, t), daily: { date: t, answers: a } }); render(); focusTitle(); },
   red: (form) => {
     const ids = picked(form, 'red');
     if (!ids.length) { ACTIONS.close(); return; }

@@ -35,7 +35,12 @@ export function normalize(raw) {
   if (raw.daily && date(raw.daily.date)) s.daily = { date: raw.daily.date, answers: ids(DAILY, raw.daily.answers) };
   s.log = (Array.isArray(raw.log) ? raw.log : [])
     .filter((l) => l && ['plate', 'strength', 'walk', 'light'].includes(l.type) && date(l.date) && num(l.min, 1, 600))
-    .map((l) => ({ type: l.type, date: l.date, min: Math.round(l.min), symptoms: ids(AFTER, l.symptoms) }))
+    .map((l) => ({
+      type: l.type, date: l.date, min: Math.round(l.min), symptoms: ids(AFTER, l.symptoms),
+      ...(ids(AFTER, l.late).length && { late: ids(AFTER, l.late) }),
+      ...(num(l.pct, 1, 60) && { pct: l.pct }),
+      ...(l.open === true && { open: true }),
+    }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   for (const [d, n] of Object.entries(raw.pelvicDone ?? {})) if (date(d) && [1, 2, 3].includes(n)) s.pelvicDone[d] = n;
   s.weights = (Array.isArray(raw.weights) ? raw.weights : [])
