@@ -32,9 +32,10 @@ export const STRENGTH = {
   3: [T('breath', 60), R('sitstand', 12, 3), R('hinge', 10, 3), R('row', 12, 3), R('birddog', 8, 2), R('deadbug', 6, 2), R('wallpush', 12, 3), R('pelvic', 10)],
 };
 
-/** Procenta rozsahu na stupeň displeje. Zaokrouhluje vždy dolů. */
+/** Procenta rozsahu na stupeň displeje. Zaokrouhluje vždy dolů, u stupnice 999 na celé desítky. */
 export function pctToLevel(pct, displayMax) {
-  return Math.max(1, Math.floor((displayMax * Math.min(pct, HARD_MAX.pct)) / 100 + 1e-9));
+  const unit = displayMax > 99 ? 10 : 1;
+  return Math.max(1, Math.floor((displayMax * Math.min(pct, HARD_MAX.pct)) / 100 / unit + 1e-9) * unit);
 }
 
 /** Potíže hned po cvičení i ty, které se ozvaly do dalšího dne. */

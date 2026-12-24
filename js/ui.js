@@ -85,7 +85,7 @@ const STEPS = [
   {
     title: 'Jaké nejvyšší číslo rychlosti plošina ukáže?',
     body: (d) => `<p>Zkus to na prázdné plošině, nestoupej na ni. V ručním režimu (MA) ji spusť a přidávej rychlost, dokud číslo v okénku SPEED roste. Okénko TIME ukazuje čas, to nevybírej.</p>
-      ${radios('displayMax', d.displayMax ?? (state.ready ? 0 : ''), [[20, '20'], [99, '99'], [0, 'Ještě nevím, nebo ukazuje něco jiného']], 'Nejvyšší rychlost')}
+      ${radios('displayMax', d.displayMax ?? (state.ready ? 0 : ''), [[20, '20'], [99, '99'], [999, '999, opravdu jsem ho viděla v okénku SPEED'], [0, 'Ještě nevím, nebo ukazuje něco jiného']], 'Nejvyšší rychlost')}
       <p class="small">Když si nejsi jistá, vyber poslední možnost. Budeš cvičit bez plošiny a číslo doplníš později.</p>`,
     read: (f) => ({ displayMax: +f.get('displayMax') || null }),
   },
@@ -337,6 +337,7 @@ function screenSession() {
       <li>Na dosah ruky máš pevnou opěrku a židli.</li>
       <li>Zapni plošinu, tlačítkem MODE zvol na displeji MA.</li>
       <li>Rychlost v okénku SPEED nastavíš po spuštění na stupeň <strong>${s.level}</strong> z ${state.displayMax}. Víc dnes ne.</li>
+      ${state.log.some((l) => l.type === 'plate') ? '' : `<li><b>Poprvé ji zkus naprázdno.</b> Spusť ji na stupni ${s.level}, nestoupej na ni a pak ji zastav. Má se kývat pomalu a mírně. Když kmitá rychle, cvičení ukonči a oprav nejvyšší rychlost ve zdravotních odpovědích.</li>`}
       <li>Kolena pokrčená, chodidla blízko u sebe.</li></ul>
       ${foot('<button class="main" data-act="next">Mám připraveno</button>')}</div>`;
   }

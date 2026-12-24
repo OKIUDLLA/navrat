@@ -86,8 +86,8 @@ export function weeksSince(birthIso, todayIso) {
  * level: 'stop' necvičit | 'light' jen dech, pánevní dno, chůze
  *      | 'offplate' cvičit bez plošiny | 'plate' plošina povolena
  */
-/** Ověřené rozsahy rychlosti: 20 podle návodu výrobce, 99 podle prodejců. */
-export const DISPLAY_MAX = [20, 99];
+/** Známé rozsahy rychlosti: 20 podle návodu výrobce, 99 podle prodejců, 999 podle displeje majitele. */
+export const DISPLAY_MAX = [20, 99, 999];
 
 export function evaluate(profile, todayIso) {
   const p = {
