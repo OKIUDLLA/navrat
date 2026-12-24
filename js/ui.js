@@ -1,6 +1,6 @@
 import * as S from './safety.js';
 import * as P from './program.js';
-import { EXERCISES, figure } from './exercises.js';
+import { EXERCISES, GEAR, GROUPS, blockReason, figure } from './exercises.js';
 import { INFO } from './content.js';
 import { EMPTY, load, loadResume, normalize, save, saveResume, wipe } from './store.js';
 import { Countdown, keepAwake, signal, unlockSound } from './timer.js';
@@ -165,6 +165,7 @@ function screenToday() {
     ${state.notice ? `<p class="note">${NOTICE[state.notice]}</p>` : ''}
     ${daily ? planCard(ev, daily) : dailyForm()}
     ${advanceCard(ev)}
+    ${gearCard(ev)}
     ${habits(t)}
     ${backupCard(t)}
     <section class="status"><h2>${LEVEL_TEXT[ev.level][0]}</h2><p>${LEVEL_TEXT[ev.level][1]}</p>
@@ -403,18 +404,52 @@ function logSession(symptoms) {
 
 /* ---------- Cviky, Pokrok, Info ---------- */
 
-function screenMoves() {
-  const group = (title, note, filter) => `<section><h2>${title}</h2>${note}<div class="moves">${Object.entries(EXERCISES).filter(([, e]) => filter(e)).map(([id, e]) => `
-    <button data-act="show" data-id="${id}">${figure(id)}<span>${e.name}</span></button>`).join('')}</div></section>`;
-  return `<div class="page"><h1>Cviky</h1>${group('Bez plošiny', '', (e) => !e.plate)}
-    ${group('Na plošině', '<p>Jen když ti ji aplikace na obrazovce Dnes povolí.</p>', (e) => e.plate)}</div>`;
+let libGroup = 'all';
+
+/** Dnešní úroveň; bez dnešní kontroly platí dlouhodobý stav. */
+function levelNow() {
+  const t = today();
+  return S.dailyLevel(S.evaluate(state, t).level, state.daily?.date === t ? state.daily.answers : []).level;
 }
+
+/** Proč cvik teď není na řadě. Před dotazníkem se nic nehodnotí. */
+const locked = (id) => (state.ready ? blockReason(id, state, levelNow()) : null);
+
+function screenMoves() {
+  const shown = GROUPS.filter(([g]) => libGroup === 'all' || g === libGroup);
+  const group = ([g, title]) => `<section><h2>${title}</h2>${g === 'plate' ? '<p>Jen když ti ji aplikace na obrazovce Dnes povolí.</p>' : ''}<div class="moves">${
+    Object.entries(EXERCISES).filter(([, e]) => e.group === g).map(([id, e]) => `
+    <button data-act="show" data-id="${id}">${figure(id)}<span>${e.name}</span>${locked(id) ? '<small>Teď ne</small>' : ''}</button>`).join('')}</div></section>`;
+  return `<div class="page"><h1>Cviky</h1><div class="filter" role="group" aria-label="Skupina cviků">${[['all', 'Všechny'], ...GROUPS].map(([g, l]) => `
+    <button class="chip ${g === libGroup ? '' : 'ghosted'}" data-act="lib" data-id="${g}" aria-pressed="${g === libGroup}">${l}</button>`).join('')}</div>${shown.map(group).join('')}</div>`;
+}
+
+/** Vybraný filtr zůstane v posuvném pruhu vidět. */
+function showFilter() {
+  const bar = root.querySelector('.filter');
+  const on = bar?.querySelector('[aria-pressed=true]');
+  if (on) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+}
+
+const doseText = (e) => (e.do[0] === 'time' ? (e.do[1] < 60 ? `${e.do[1]} vteřin` : plural(Math.round(e.do[1] / 60), 'minuta', 'minuty', 'minut')) : `${e.do[1]} opakování`) + (e.sides ? ' na každou stranu' : '');
 
 function screenMove() {
   const e = EXERCISES[view.id];
-  return `<div class="page move">${figure(view.id)}<h1>${e.name}</h1><ol>${e.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
-    <p class="note">${e.avoid}</p><button class="quiet" data-act="close">Zpět</button></div>`;
+  const why = locked(view.id);
+  const other = (id, label) => (id ? `<button class="chip ghosted" data-act="show" data-id="${id}">${label}: ${EXERCISES[id].name}</button>` : '');
+  return `<div class="page move">${figure(view.id)}<h1>${e.name}</h1>
+    ${why ? `<p class="note"><b>Teď ne.</b> ${why}</p>` : ''}
+    <p class="facts">Obvykle ${doseText(e)}</p><ol>${e.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+    <p><b>Kde to ucítíš:</b> ${e.feel}</p><p class="note">${e.avoid}</p>
+    ${e.easier || e.harder ? `<div class="row">${other(e.easier, 'Lehčí')}${other(e.harder, 'Těžší')}</div>` : ''}
+    <button class="quiet" data-act="close">Zpět</button></div>`;
 }
+
+const gearChecks = () => checks(GEAR, state.gear ?? ['band'], 'gear');
+
+/** Zeptá se jednou, jakmile smí cvičit víc než klidný režim. */
+const gearCard = (ev) => (ev.level === 'light' || state.gear ? '' : `<form class="card" data-form="gear"><h2>Co máš doma na cvičení?</h2>
+  <p>Aplikace podle toho vybere cviky. Změnit to můžeš v Info.</p>${gearChecks()}<button class="main">Uložit pomůcky</button></form>`);
 
 function weightChart(ws) {
   const pts = ws.slice(-20);
@@ -460,6 +495,7 @@ const screenInfo = () => `<div class="page"><h1>Info</h1>${INFO.map(([t, h]) => 
     <label class="check"><input type="checkbox" data-act="sound" ${state.sound ? 'checked' : ''}><span>Zvukové signály (vypni, když miminko spí)</span></label>
     <button class="quiet" data-act="sound-test">Vyzkoušet zvuk</button>
     <button class="quiet" data-act="setup">Změnit zdravotní odpovědi a plošinu</button></section>
+  <section><h2>Pomůcky doma</h2><form data-form="gear">${gearChecks()}<button class="quiet">Uložit pomůcky</button><p class="done" role="status"></p></form></section>
   <section><h2>Tvoje data</h2><p>Jsou jen v tomto telefonu. Bez zálohy o ně přijdeš, když smažeš data prohlížeče.${state.lastBackup ? ` Poslední záloha: ${czDate(state.lastBackup)}.` : ''}</p>
     <button class="quiet" data-act="export">Stáhnout zálohu</button>
     <label class="quiet file">Obnovit ze zálohy<input type="file" accept="application/json,.json" data-act="import"></label>
@@ -504,11 +540,11 @@ function go(name, extra = {}) {
 
 function rerender() {
   const y = window.scrollY;
-  const { act, min } = document.activeElement?.dataset ?? {};
+  const { act, min, id } = document.activeElement?.dataset ?? {};
   render();
   window.scrollTo(0, y);
   // Tlačítko po překreslení nezmizí odečítači pod prstem.
-  if (act) root.querySelector(`[data-act="${act}"]${min ? `[data-min="${min}"]` : ''}:not(:disabled)`)?.focus({ preventScroll: true });
+  if (act) root.querySelector(`[data-act="${act}"]${min ? `[data-min="${min}"]` : ''}${id ? `[data-id="${id}"]` : ''}:not(:disabled)`)?.focus({ preventScroll: true });
 }
 
 const ACTIONS = {
@@ -518,7 +554,7 @@ const ACTIONS = {
   speed: () => go('speed'),
   'setup-back': () => { keepDraft(); if (view.step) { view.step -= 1; render(); focusTitle(); } else go(null); },
   red: () => { togglePause(true); go('red', { back: view }); },
-  close: () => { const b = view.back; go(b?.name ?? null, { ...b, paused: true }); },
+  close: () => { const { back: b, y } = view; go(b?.name ?? null, { ...b, paused: true }); if (y) window.scrollTo(0, y); },
   recheck: () => { commit({ daily: null }); render(); focusTitle(); },
   start: () => startSession(),
   'resume-saved': () => { const p = currentPlan(); startSession(loadResume(today(), p.type, p.steps.length) ?? undefined); },
@@ -535,7 +571,8 @@ const ACTIONS = {
   'pelvic-undo': () => { const p = { ...state.pelvicDone }; const t = today(); if (p[t] > 1) p[t] -= 1; else delete p[t]; commit({ pelvicDone: p }); rerender(); },
   walk: (el) => { commit({ log: [...state.log, { type: 'walk', date: today(), min: +el.dataset.min, symptoms: [] }] }); rerender(); },
   'walk-undo': () => { const i = state.log.findLastIndex((l) => l.type === 'walk' && l.date === today()); commit({ log: state.log.filter((_, j) => j !== i) }); rerender(); },
-  show: (el) => go('move', { id: el.dataset.id, back: view }),
+  show: (el) => go('move', { id: el.dataset.id, back: view, y: window.scrollY }),
+  lib: (el) => { libGroup = el.dataset.id; rerender(); showFilter(); },
   'weight-del': (el) => { commit({ weights: state.weights.filter((_, i) => i !== +el.dataset.i) }); rerender(); },
   export: async () => {
     const name = `navrat-zaloha-${today()}.json`;
@@ -601,6 +638,10 @@ const FORMS = {
     commit({ redFlags: ids });
     tab = 'dnes';
     go(null);
+  },
+  gear: (form) => {
+    commit({ gear: picked(form, 'gear') });
+    if (tab === 'info') form.querySelector('[role=status]').textContent = 'Uloženo.'; else rerender();
   },
   after: (form) => { logSession(picked(form, 'after')); tab = 'dnes'; go(null); },
   weight: (form) => {

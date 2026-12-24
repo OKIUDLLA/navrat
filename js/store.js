@@ -1,13 +1,14 @@
 // Data zůstávají jen v tomto prohlížeči. Import prochází přísnou kontrolou.
 import { DISPLAY_MAX, DOCTOR_FIRST, PELVIC, PLATE_NO, RED_FLAGS, DAILY, toDate } from './safety.js';
 import { AFTER } from './program.js';
+import { GEAR } from './exercises.js';
 
 const KEY = 'navrat.v1';
 const RESUME = 'navrat.session';
 export const EMPTY = {
   v: 1, ready: false, birthDate: null, birthType: 'vaginal', healed: false, clearance: false,
   plateClearance: false, plateAsk: false, pregnant: false, redFlags: [], doctorFirst: [], plateNo: [], pelvic: [],
-  displayMax: null, setup: null, sound: true, phase: 1, phaseStart: null, notice: null,
+  displayMax: null, setup: null, gear: null, sound: true, phase: 1, phaseStart: null, notice: null,
   daily: null, log: [], pelvicDone: {}, weights: [], lastBackup: null,
 };
 
@@ -31,6 +32,7 @@ export function normalize(raw) {
   s.phase = [1, 2, 3].includes(raw.phase) ? raw.phase : 1;
   s.phaseStart = date(raw.phaseStart);
   s.notice = ['watch', 'back', 'paused', 'bleeding'].includes(raw.notice) ? raw.notice : null;
+  s.gear = Array.isArray(raw.gear) ? ids(GEAR, raw.gear) : null; // null = ještě se neptalo
   s.lastBackup = date(raw.lastBackup);
   if (raw.daily && date(raw.daily.date)) s.daily = { date: raw.daily.date, answers: ids(DAILY, raw.daily.answers) };
   s.log = (Array.isArray(raw.log) ? raw.log : [])
