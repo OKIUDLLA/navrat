@@ -17,7 +17,7 @@ body.dark { color-scheme: dark; --ground: #0F3B42; --raised: #164C54; --ink: #F2
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 400 1.0625rem/1.5 Figtree, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
 #app { max-width: 32rem; margin: 0 auto; }
-main { outline: none; }
+main, h1 { outline: none; }
 .page { padding: calc(1.5rem + env(safe-area-inset-top)) 1.25rem calc(6.5rem + env(safe-area-inset-bottom)); }
 h1, h2, .big, .clock, .path b { font-family: Bricolage, Figtree, sans-serif; line-height: 1.12; text-wrap: balance; }
 h1 { font-size: 2.125rem; font-weight: 700; letter-spacing: -.02em; margin: 0 0 1rem; }
@@ -51,16 +51,17 @@ progress::-moz-progress-bar { background: var(--gold); }
 .checks { margin: .5rem 0; }
 .check { display: flex; gap: .875rem; align-items: center; min-height: 3rem; padding: .5rem 0; cursor: pointer; }
 .checks .check + .check { border-top: 1px solid var(--line); }
+.check span { min-width: 0; overflow-wrap: anywhere; }
 .check input { flex: none; width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--petrol); }
 .field { display: block; font-weight: 600; margin-bottom: .75rem; }
 .field input { display: block; width: 100%; min-height: 3rem; margin-top: .25rem; padding: .5rem .75rem; font: inherit; font-weight: 400; color: var(--ink); background: var(--raised); border: 1.5px solid var(--soft); border-radius: .625rem; }
 .setup progress { margin-bottom: 1.75rem; }
 
 .hero { margin-bottom: 1.5rem; }
-.hero h1 { font-size: 3.5rem; font-weight: 750; margin: .125rem 0 .5rem; letter-spacing: -.035em; }
+.hero h1 { font-size: min(3.5rem, 17vw); font-weight: 750; margin: .125rem 0 .5rem; letter-spacing: -.035em; }
 .hero p { margin: 0; }
 .hero p:first-child { color: var(--soft); }
-.card { margin-top: 1rem; padding: 1.25rem; background: var(--raised); border-radius: 1.5rem; }
+.card { margin-top: 1rem; padding: min(1.25rem, 5vw); background: var(--raised); border-radius: 1.5rem; }
 .next { background: var(--gold); color: #12282B; }
 .next .main { background: #12444B; color: #fff; }
 .facts { font-weight: 600; }
@@ -134,12 +135,19 @@ nav [aria-current] { color: var(--ink); box-shadow: inset 0 4px var(--gold); }
 .session .figure { max-height: 9.5rem; }
 .session h1 { margin: .75rem 0 .25rem; font-size: 1.875rem; }
 .session .sub { color: var(--soft); min-height: 1.5em; margin: 0; }
-.clock { font-size: 5.5rem; font-weight: 750; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; margin: .5rem 0 0; }
+.clock { font-size: min(5.5rem, 27vw); font-weight: 750; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; margin: .5rem 0 0; }
 .tips { margin: .75rem 0 .5rem; }
 .avoid { color: var(--gold-ink); }
-.session .row { margin-top: auto; }
+.sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Pozastavit musí být na dosah i s velkým písmem, když plošina běží. */
+.session .row { position: sticky; bottom: 0; z-index: 1; margin: auto -1.25rem 0; padding: 0 1.25rem calc(.5rem + env(safe-area-inset-bottom)); background: var(--ground); }
 .prep li { margin-bottom: .875rem; }
 .prep strong { font-size: 1.5rem; color: var(--gold); }
+
+/* S velkým písmem má přednost čas a tlačítka před obrázkem. */
+.large .session .figure { display: none; }
+.large .session h1 { font-size: min(1.875rem, 9.5vw); }
+.large .session :is(.top, h1, .clock) { order: -1; }
 
 .wave { position: relative; height: 3.5rem; overflow: hidden; margin: .25rem -1.25rem 0; }
 .wave svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
@@ -148,9 +156,9 @@ nav [aria-current] { color: var(--ink); box-shadow: inset 0 4px var(--gold); }
 .wave .fill { position: absolute; inset: 0 auto 0 0; width: 0; overflow: hidden; }
 .wave .fill svg { width: min(100vw, 32rem); }
 .plate .wave path { transform: scaleY(1); animation-duration: .45s; }
-.session.rest { --soft: #DCEBE7; --line: #6FA79A; background: #1F5147; margin: 0 calc(50% - 50vw); padding-left: max(1.25rem, calc(50vw - 14.75rem)); padding-right: max(1.25rem, calc(50vw - 14.75rem)); }
+.session.rest { --ground: #1F5147; --soft: #DCEBE7; --line: #6FA79A; background: var(--ground); margin: 0 calc(50% - 50vw); padding-left: max(1.25rem, calc(50vw - 14.75rem)); padding-right: max(1.25rem, calc(50vw - 14.75rem)); }
 .rest .wave path { transform: scaleY(.06); }
 [data-running=false] .wave path { animation-play-state: paused; }
 @keyframes flow { to { translate: -40px 0; } }
 @media (prefers-reduced-motion: reduce) { .wave path { animation: none; } }
-@media (max-height: 700px) { .session .figure { max-height: 7rem; } .clock { font-size: 4.25rem; } }
+@media (max-height: 700px) { .session .figure { max-height: 7rem; } .clock { font-size: min(4.25rem, 27vw); } }

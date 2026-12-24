@@ -26,7 +26,7 @@ function commit(patch) {
 
 const checks = (list, chosen, name) => `<div class="checks">${list.map((i) => `
   <label class="check"><input type="checkbox" name="${name}" value="${i.id}" ${chosen.includes(i.id) ? 'checked' : ''}><span>${i.label}</span></label>`).join('')}</div>`;
-const radios = (name, value, options) => `<div class="checks">${options.map(([v, l]) => `
+const radios = (name, value, options, label) => `<div class="checks" role="radiogroup" aria-label="${label}">${options.map(([v, l]) => `
   <label class="check"><input type="radio" name="${name}" value="${v}" ${String(value) === String(v) ? 'checked' : ''} required><span>${l}</span></label>`).join('')}</div>`;
 const picked = (form, name) => new FormData(form).getAll(name);
 
@@ -49,7 +49,7 @@ const STEPS = [
   {
     title: 'Kdy a jak se miminko narodilo?',
     body: (d) => `<label class="field">Datum porodu<input type="date" name="birthDate" required max="${today()}" value="${esc(d.birthDate ?? '')}"></label>
-      ${radios('birthType', d.birthDate ? d.birthType : '', [['vaginal', 'Vaginální porod'], ['cesarean', 'Císařský řez']])}
+      ${radios('birthType', d.birthDate ? d.birthType : '', [['vaginal', 'Vaginální porod'], ['cesarean', 'Císařský řez']], 'Typ porodu')}
       <label class="check"><input type="checkbox" name="pregnant" ${d.pregnant ? 'checked' : ''}><span>Jsem znovu těhotná, nebo to nemůžu vyloučit</span></label>`,
     read: (f) => ({ birthDate: f.get('birthDate'), birthType: f.get('birthType'), pregnant: f.has('pregnant') }),
   },
@@ -85,7 +85,7 @@ const STEPS = [
   {
     title: 'Jaké nejvyšší číslo rychlosti plošina ukáže?',
     body: (d) => `<p>Návod uvádí 1 až 20, prodejci 1 až 99. Zkus to na prázdné plošině v ručním režimu a nestoupej na ni.</p>
-      ${radios('displayMax', d.displayMax, [[20, '20'], [99, '99']])}`,
+      ${radios('displayMax', d.displayMax, [[20, '20'], [99, '99']], 'Nejvyšší rychlost')}`,
     read: (f) => ({ displayMax: +f.get('displayMax') }),
   },
 ];
@@ -100,8 +100,7 @@ function screenSetup() {
 }
 
 function openSetup() {
-  view = { name: 'setup', step: 0, draft: { ...state, redFlags: [] } };
-  render();
+  go('setup', { step: 0, draft: { ...state, redFlags: [] } });
 }
 
 /* ---------- Dnes ---------- */
@@ -247,14 +246,18 @@ function enterStep() {
   if (session.type !== 'plate') saveResume({ date: today(), type: session.type, count: session.steps.length, i: session.i, ms: Date.now() - session.stamp });
   if (s.sec) {
     let lastBeep = null;
+    let warned = false;
     session.timer = new Countdown(s.sec, (left, done) => {
       const el = root.querySelector('.clock');
       if (el) el.textContent = fmt(left);
       root.querySelector('.fill')?.style.setProperty('width', `${done * 100}%`);
       if (left <= 3 && left > 0 && left !== lastBeep) { lastBeep = left; signal('tick', state.sound); }
+      if (left === 10 && s.sec >= 60 && !warned) { warned = true; say('Zbývá 10 vteřin'); }
     }, stepDone);
   }
   render();
+  focusTitle();
+  say(announce(s));
   if (s.sec) {
     signal(s.kind === 'rest' ? 'rest' : 'work', state.sound);
     session.timer.start();
@@ -268,6 +271,16 @@ function countPlate() {
   if (session.plateDone > 1) return;
   session.entry = { type: 'plate', date: today(), min: 1, symptoms: [] };
   commit({ log: [...state.log, session.entry] });
+}
+
+/** Trvalá oblast mimo překreslovanou část, jinak odečítač automatickou změnu cviku neohlásí. */
+function say(text) { document.getElementById('live').textContent = text; }
+
+function announce(s) {
+  if (!s.sec) return root.querySelector('h1').textContent;
+  const name = EXERCISES[s.kind === 'rest' ? s.next : s.ex].name;
+  const time = s.sec >= 60 ? plural(Math.round(s.sec / 60), 'minuta', 'minuty', 'minut') : `${s.sec} vteřin`;
+  return s.kind === 'rest' ? `Pauza, zastav plošinu. Další bude ${name}.` : `${name}, ${time}${s.level ? `, stupeň ${s.level}` : ''}.`;
 }
 
 /** Dokončený krok se započítá i do denních návyků; přeskočený ne. */
@@ -289,8 +302,8 @@ function finishSession() {
   keepAwake(false);
   const elapsed = Math.round((Date.now() - session.stamp) / 60000);
   session.min = Math.max(1, Math.min(elapsed, session.est));
-  view = { name: 'after' };
-  render();
+  say('');
+  go('after');
 }
 
 function screenSession() {
@@ -327,7 +340,7 @@ function screenSession() {
   else if (s.kind === 'reps') sub = `${s.reps} opakování${['clam', 'birddog', 'deadbug'].includes(s.ex) ? ' na každou stranu' : ''}${s.sets > 1 ? `, série ${s.set} z ${s.sets}` : ''}`;
   const timer = s.sec ? `<div class="clock" role="timer">${fmt(Math.ceil((session.timer?.left ?? s.sec * 1000) / 1000))}</div>${wave}` : `<div class="clock">${s.reps}×</div>`;
   return `<div class="session ${s.kind}" data-running="${paused ? 'false' : 'true'}"><div class="top">${top}</div>${figure(rest ? s.next : s.ex)}
-    <h1 aria-live="assertive">${title}</h1><p class="sub">${sub}</p>${timer}
+    <h1>${title}</h1><p class="sub">${sub}</p>${timer}
     <ul class="tips">${ex.steps.map((x) => `<li>${x}</li>`).join('')}</ul><p class="avoid">${ex.avoid}</p>
     ${foot(s.sec ? `<button class="main" data-act="pause">${paused ? 'Pokračovat' : 'Pozastavit'}</button>${rest ? '<button class="quiet" data-act="more">Přidat 30 vteřin</button>' : `<button class="quiet" data-act="next">${s.kind === 'plate' ? 'Zkrátit minutu' : 'Další'}</button>`}` : '<button class="main" data-act="done">Hotovo</button>')}</div>`;
 }
@@ -447,25 +460,35 @@ function render() {
   window.scrollTo(0, 0);
 }
 
+/** Po změně obrazovky začne odečítač i klávesnice u nadpisu. */
+function focusTitle() {
+  const el = root.querySelector('h1') ?? root.querySelector('main');
+  el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+}
+
 function go(name, extra = {}) {
   view = name ? { name, ...extra } : null;
   render();
-  root.querySelector('main').focus({ preventScroll: true });
+  focusTitle();
 }
 
 function rerender() {
   const y = window.scrollY;
+  const { act, min } = document.activeElement?.dataset ?? {};
   render();
   window.scrollTo(0, y);
+  // Tlačítko po překreslení nezmizí odečítači pod prstem.
+  if (act) root.querySelector(`[data-act="${act}"]${min ? `[data-min="${min}"]` : ''}:not(:disabled)`)?.focus({ preventScroll: true });
 }
 
 const ACTIONS = {
   tab: (el) => { tab = el.dataset.id; go(null); },
   setup: openSetup,
-  'setup-back': () => { if (view.step) { view.step -= 1; render(); } else go(null); },
+  'setup-back': () => { if (view.step) { view.step -= 1; render(); focusTitle(); } else go(null); },
   red: () => { togglePause(true); go('red', { back: view }); },
   close: () => { const b = view.back; go(b?.name ?? null, { ...b, paused: true }); },
-  recheck: () => { commit({ daily: null }); render(); },
+  recheck: () => { commit({ daily: null }); render(); focusTitle(); },
   start: () => startSession(),
   'resume-saved': () => { const p = currentPlan(); startSession(loadResume(today(), p.type, p.steps.length) ?? undefined); },
   next: () => { unlockSound(); nextStep(); },
@@ -474,7 +497,7 @@ const ACTIONS = {
   'sound-test': () => { unlockSound(); signal('work', true); },
   pause: () => { unlockSound(); togglePause(); },
   end: () => { togglePause(true); go('end'); },
-  resume: () => { unlockSound(); view = { name: 'session' }; render(); session.timer?.start(); },
+  resume: () => { unlockSound(); view = { name: 'session' }; render(); focusTitle(); session.timer?.start(); },
   'end-ok': finishSession,
   advance: () => { if (P.advance(state, today()).ready) { commit({ phase: state.phase + 1, phaseStart: today() }); render(); } },
   pelvic: () => { const t = today(); commit({ pelvicDone: { ...state.pelvicDone, [t]: Math.min(3, (state.pelvicDone[t] ?? 0) + 1) } }); rerender(); },
@@ -534,7 +557,7 @@ const FORMS = {
       go(null);
     } else { view.step += 1; go('setup', view); }
   },
-  daily: (form) => { commit({ daily: { date: today(), answers: picked(form, 'daily') } }); render(); },
+  daily: (form) => { commit({ daily: { date: today(), answers: picked(form, 'daily') } }); render(); focusTitle(); },
   red: (form) => {
     const ids = picked(form, 'red');
     if (!ids.length) { ACTIONS.close(); return; }
@@ -565,12 +588,27 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (session && session.steps[session.i]?.ex !== 'walk') togglePause(true);
   } else {
+    followTextSize();
     updates?.update().catch(() => {});
     if (view?.name === 'session') keepAwake(true);
     else if (!view) render();
   }
 });
 
+/** Velikost písma z nastavení iPhonu (výchozí 17 px), nejvýš dvojnásobek. */
+function followTextSize() {
+  if (!CSS.supports('font', '-apple-system-body') || !matchMedia('(pointer: coarse)').matches) return;
+  const probe = document.createElement('span');
+  probe.style.font = '-apple-system-body';
+  document.body.append(probe);
+  const px = parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
+  const pct = Math.min(200, Math.max(100, (px / 17) * 100));
+  document.documentElement.style.fontSize = `${pct}%`;
+  document.documentElement.classList.toggle('large', pct >= 135);
+}
+
+followTextSize();
 render();
 navigator.storage?.persist?.().catch(() => {});
 let updates = null;
