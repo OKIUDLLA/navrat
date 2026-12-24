@@ -58,6 +58,8 @@ progress::-moz-progress-bar { background: var(--gold); }
 /* Safari dává poli s datem vlastní šířku a středí text. */
 .field input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; text-align: left; }
 .field input::-webkit-date-and-time-value { text-align: left; }
+/* Návrat zůstává na dosah i v dlouhém seznamu. */
+.stay { position: sticky; bottom: calc(1rem + env(safe-area-inset-bottom)); }
 /* Objeví se až po chvíli, aby při běžném startu neproblikla. */
 .boot { padding: 2rem 1.25rem; opacity: 0; animation: boot 0s 3s forwards; }
 @keyframes boot { to { opacity: 1; } }

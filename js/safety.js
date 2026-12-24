@@ -86,6 +86,9 @@ export function weeksSince(birthIso, todayIso) {
  * level: 'stop' necvičit | 'light' jen dech, pánevní dno, chůze
  *      | 'offplate' cvičit bez plošiny | 'plate' plošina povolena
  */
+/** Ověřené rozsahy rychlosti: 20 podle návodu výrobce, 99 podle prodejců. */
+export const DISPLAY_MAX = [20, 99];
+
 export function evaluate(profile, todayIso) {
   const p = {
     redFlags: [], doctorFirst: [], plateNo: [], pelvic: [], ...profile,
@@ -122,6 +125,8 @@ export function evaluate(profile, todayIso) {
   reasons.push(...labels(PLATE_NO, blocked).map((l) => `${l}: bez plošiny.`));
   reasons.push(...labels(PELVIC, p.pelvic).map((l) => `${l}: plošina počká, pomůže fyzioterapeut pánevního dna.`));
   if (!p.plateClearance) reasons.push('Lékař nebo fyzioterapeut zatím neodsouhlasil vibrační plošinu.');
+  // Bez jistého rozsahu by doporučený stupeň mohl znamenat plný výkon.
+  if (!reasons.length && !DISPLAY_MAX.includes(p.displayMax)) reasons.push('Zatím není jasné, jaká je nejvyšší rychlost plošiny. Do té doby cvič bez ní.');
   return result(reasons.length ? 'offplate' : 'plate');
 }
 

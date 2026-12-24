@@ -1,5 +1,5 @@
 // Data zůstávají jen v tomto prohlížeči. Import prochází přísnou kontrolou.
-import { DOCTOR_FIRST, PELVIC, PLATE_NO, RED_FLAGS, DAILY, toDate } from './safety.js';
+import { DISPLAY_MAX, DOCTOR_FIRST, PELVIC, PLATE_NO, RED_FLAGS, DAILY, toDate } from './safety.js';
 import { AFTER } from './program.js';
 
 const KEY = 'navrat.v1';
@@ -7,7 +7,7 @@ const RESUME = 'navrat.session';
 export const EMPTY = {
   v: 1, ready: false, birthDate: null, birthType: 'vaginal', healed: false, clearance: false,
   plateClearance: false, plateAsk: false, pregnant: false, redFlags: [], doctorFirst: [], plateNo: [], pelvic: [],
-  displayMax: 20, sound: true, phase: 1, phaseStart: null, notice: null,
+  displayMax: null, setup: null, sound: true, phase: 1, phaseStart: null, notice: null,
   daily: null, log: [], pelvicDone: {}, weights: [], lastBackup: null,
 };
 
@@ -27,7 +27,7 @@ export function normalize(raw) {
   s.doctorFirst = ids(DOCTOR_FIRST, raw.doctorFirst);
   s.plateNo = ids(PLATE_NO, raw.plateNo);
   s.pelvic = ids(PELVIC, raw.pelvic);
-  s.displayMax = raw.displayMax === 99 ? 99 : 20;
+  s.displayMax = DISPLAY_MAX.includes(raw.displayMax) ? raw.displayMax : null;
   s.phase = [1, 2, 3].includes(raw.phase) ? raw.phase : 1;
   s.phaseStart = date(raw.phaseStart);
   s.notice = ['watch', 'back', 'paused', 'bleeding'].includes(raw.notice) ? raw.notice : null;
@@ -48,6 +48,8 @@ export function normalize(raw) {
     .map((w) => ({ date: w.date, kg: w.kg, waist: num(w.waist, 40, 200) }))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   if (!s.birthDate) s.ready = false;
+  // Rozdělaný dotazník
+  if (!s.ready && s.birthDate && date(raw.setup?.date) && [2, 3, 4, 5, 6, 7].includes(raw.setup.step)) s.setup = { step: raw.setup.step, date: raw.setup.date };
   return s;
 }
 

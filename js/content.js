@@ -11,7 +11,7 @@ export const INFO = [
     <p>Pohyb obecně směrnice doporučuje: postupně aspoň 120 minut týdně ve čtyřech a více dnech a pánevní dno každý den. Přidávat se má až po zhojení a jen když nesílí krvácení (${src('10.1136/bjsports-2025-109785', 'kanadská směrnice 2025')}).</p>`],
   ['Pravidla pro HMS SVP01', `
     <ul>
-      <li>Ruční režim: tlačítkem MODE najdi na displeji MA, čas nastav TIME, spusť START.</li>
+      <li>Ruční režim: tlačítkem MODE najdi na displeji MA, čas nastav TIME, spusť START. Rychlost ukazuje okénko SPEED.</li>
       <li>Kolena vždy pokrčená, nohy blízko u sebe. Široký postoj znamená silnější kmit.</li>
       <li>Pevná opěrka na dosah ruky. Pevné boty nebo bosky, ne ponožky.</li>
       <li>Nikdy s miminkem v náručí ani v nosítku. Děti a zvířata mimo dosah.</li>

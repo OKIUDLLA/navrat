@@ -43,7 +43,7 @@ const STEPS = [
   {
     title: 'Vítej zpátky u sebe',
     body: () => `<p>Projdeme pár otázek. Podle odpovědí aplikace pozná, jestli už smíš na plošinu, nebo zatím cvičit bez ní.</p>
-      <p>Odpovědi zůstanou jen v tomto telefonu. Aplikace nenahrazuje lékaře ani fyzioterapeuta.</p>${installHint()}`,
+      <p>Zabere to asi tři minuty a můžeš kdykoli přestat, odpovědi se ukládají po každém kroku. Zůstanou jen v tomto telefonu. Aplikace nenahrazuje lékaře ani fyzioterapeuta.</p>${installHint()}`,
     read: () => ({}),
   },
   {
@@ -84,9 +84,10 @@ const STEPS = [
   },
   {
     title: 'Jaké nejvyšší číslo rychlosti plošina ukáže?',
-    body: (d) => `<p>Návod uvádí 1 až 20, prodejci 1 až 99. Zkus to na prázdné plošině v ručním režimu a nestoupej na ni.</p>
-      ${radios('displayMax', d.displayMax, [[20, '20'], [99, '99']], 'Nejvyšší rychlost')}`,
-    read: (f) => ({ displayMax: +f.get('displayMax') }),
+    body: (d) => `<p>Zkus to na prázdné plošině, nestoupej na ni. V ručním režimu (MA) ji spusť a přidávej rychlost, dokud číslo v okénku SPEED roste. Okénko TIME ukazuje čas, to nevybírej.</p>
+      ${radios('displayMax', d.displayMax ?? (state.ready ? 0 : ''), [[20, '20'], [99, '99'], [0, 'Ještě nevím, nebo ukazuje něco jiného']], 'Nejvyšší rychlost')}
+      <p class="small">Když si nejsi jistá, vyber poslední možnost. Budeš cvičit bez plošiny a číslo doplníš později.</p>`,
+    read: (f) => ({ displayMax: +f.get('displayMax') || null }),
   },
 ];
 
@@ -96,8 +97,26 @@ function screenSetup() {
     <progress max="${STEPS.length}" value="${view.step + 1}" aria-label="Krok ${view.step + 1} z ${STEPS.length}"></progress>
     <h1>${st.title}</h1>${st.body(view.draft)}
     <div class="row">${view.step || state.ready ? '<button type="button" class="quiet" data-act="setup-back">Zpět</button>' : ''}
-    <button class="main">${view.step === STEPS.length - 1 ? 'Uložit a zobrazit výsledek' : 'Pokračovat'}</button></div></form>`;
+    <button class="main">${view.step === STEPS.length - 1 ? 'Uložit a zobrazit výsledek' : 'Pokračovat'}</button></div>
+    ${state.ready ? '' : '<button type="button" class="quiet" data-act="browse">Prohlédnout si cviky a vyzkoušet zvuk</button>'}</form>`;
 }
+
+/** Rozdělaný dotazník pokračuje, kde skončil. Další den se znovu zeptá na varovné příznaky. */
+function setupView() {
+  const s = state.setup;
+  const step = !s ? 0 : s.date === today() ? s.step : Math.min(s.step, 2);
+  return { name: 'setup', step, draft: structuredClone(state) };
+}
+
+/** Rozepsané odpovědi kroku přežijí odskok jinam. */
+const keepDraft = () => Object.assign(view.draft, STEPS[view.step].read(new FormData(root.querySelector('form'))));
+
+const screenBrowse = () => screenMoves()
+  .replace('</h1>', '</h1><p class="note">Zatím jen na prohlížení. Cvičit začni, až dokončíš otázky, aplikace pak vybere, co je pro tebe bezpečné.</p><button class="quiet" data-act="sound-test">Vyzkoušet zvuk</button>')
+  .replace(/<\/div>$/, '<button class="main stay" data-act="close">Zpět k otázkám</button></div>');
+
+const screenSpeed = () => `<form class="page setup" data-form="speed"><h1>${STEPS.at(-1).title}</h1>${STEPS.at(-1).body(state)}
+  <div class="row"><button type="button" class="quiet" data-act="close">Zpět</button><button class="main">Uložit</button></div></form>`;
 
 function openSetup() {
   go('setup', { step: 0, draft: { ...state, redFlags: [] } });
@@ -150,6 +169,7 @@ function screenToday() {
     ${backupCard(t)}
     <section class="status"><h2>${LEVEL_TEXT[ev.level][0]}</h2><p>${LEVEL_TEXT[ev.level][1]}</p>
       ${ev.reasons.length ? `<ul>${ev.reasons.map((r) => `<li>${r}</li>`).join('')}</ul>` : ''}
+      ${state.displayMax ? '' : '<button class="quiet" data-act="speed">Doplnit rychlost plošiny</button>'}
       <button class="quiet" data-act="setup">Změnit zdravotní odpovědi</button></section></div>`;
 }
 
@@ -316,7 +336,7 @@ function screenSession() {
       <li>Miminko je v postýlce, mimo dosah. Děti a zvířata jsou stranou.</li>
       <li>Na dosah ruky máš pevnou opěrku a židli.</li>
       <li>Zapni plošinu, tlačítkem MODE zvol na displeji MA.</li>
-      <li>Rychlost nastavíš po spuštění na stupeň <strong>${s.level}</strong> z ${state.displayMax}. Víc dnes ne.</li>
+      <li>Rychlost v okénku SPEED nastavíš po spuštění na stupeň <strong>${s.level}</strong> z ${state.displayMax}. Víc dnes ne.</li>
       <li>Kolena pokrčená, chodidla blízko u sebe.</li></ul>
       ${foot('<button class="main" data-act="next">Mám připraveno</button>')}</div>`;
   }
@@ -451,7 +471,7 @@ const screenWipe = () => `<div class="page"><h1>Smazat všechna data?</h1><p>Zmi
 /* ---------- Vykreslení a události ---------- */
 
 const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cviky', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Info', screenInfo] };
-const VIEWS = { setup: screenSetup, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, wipe: screenWipe };
+const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, wipe: screenWipe };
 
 /** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami.
  * Dvakrát kvůli dvojicím („a s“); lookbehind by na iOS před 16.4 shodil celou aplikaci. */
@@ -459,7 +479,7 @@ const glue = (t) => t.replace(/([\s>(])([aikosuvz]) /gi, '$1$2\u00a0');
 const nbsp = (html) => html.replace(/>[^<]+/g, (t) => glue(glue(t)));
 
 function render() {
-  if (!state.ready && !view) view = { name: 'setup', step: 0, draft: structuredClone(EMPTY) };
+  if (!state.ready && !view) view = setupView();
   const dark = ['session', 'end'].includes(view?.name);
   document.body.classList.toggle('dark', dark);
   root.innerHTML = nbsp(`${saveFailed ? '<p class="note fail">Prohlížeč data neukládá. Otevři aplikaci mimo anonymní režim.</p>' : ''}
@@ -493,7 +513,9 @@ function rerender() {
 const ACTIONS = {
   tab: (el) => { tab = el.dataset.id; go(null); },
   setup: openSetup,
-  'setup-back': () => { if (view.step) { view.step -= 1; render(); focusTitle(); } else go(null); },
+  browse: () => { keepDraft(); go('browse', { back: view }); },
+  speed: () => go('speed'),
+  'setup-back': () => { keepDraft(); if (view.step) { view.step -= 1; render(); focusTitle(); } else go(null); },
   red: () => { togglePause(true); go('red', { back: view }); },
   close: () => { const b = view.back; go(b?.name ?? null, { ...b, paused: true }); },
   recheck: () => { commit({ daily: null }); render(); focusTitle(); },
@@ -512,7 +534,7 @@ const ACTIONS = {
   'pelvic-undo': () => { const p = { ...state.pelvicDone }; const t = today(); if (p[t] > 1) p[t] -= 1; else delete p[t]; commit({ pelvicDone: p }); rerender(); },
   walk: (el) => { commit({ log: [...state.log, { type: 'walk', date: today(), min: +el.dataset.min, symptoms: [] }] }); rerender(); },
   'walk-undo': () => { const i = state.log.findLastIndex((l) => l.type === 'walk' && l.date === today()); commit({ log: state.log.filter((_, j) => j !== i) }); rerender(); },
-  show: (el) => go('move', { id: el.dataset.id }),
+  show: (el) => go('move', { id: el.dataset.id, back: view }),
   'weight-del': (el) => { commit({ weights: state.weights.filter((_, i) => i !== +el.dataset.i) }); rerender(); },
   export: async () => {
     const name = `navrat-zaloha-${today()}.json`;
@@ -559,12 +581,17 @@ const FORMS = {
       const complete = view.step === STEPS.length - 1;
       // Přerušený dotazník uloží jen varovné příznaky, zbytek zůstává beze změny.
       commit(complete
-        ? { ...view.draft, ready: true, daily: null, notice: null }
-        : { ...state, birthDate: view.draft.birthDate, birthType: view.draft.birthType, redFlags: view.draft.redFlags, ready: true });
+        ? { ...view.draft, ready: true, setup: null, daily: null, notice: null }
+        : { ...state, birthDate: view.draft.birthDate, birthType: view.draft.birthType, redFlags: view.draft.redFlags, setup: null, ready: true });
       tab = 'dnes';
       go(null);
-    } else { view.step += 1; go('setup', view); }
+    } else {
+      view.step += 1;
+      if (!state.ready && view.step > 1) commit({ ...view.draft, setup: { step: view.step, date: today() } });
+      go('setup', view);
+    }
   },
+  speed: (form) => { commit(STEPS.at(-1).read(new FormData(form))); go(null); },
   daily: (form) => { const a = picked(form, 'daily'); const t = today(); commit({ ...P.lateFeedback(state, a, t), daily: { date: t, answers: a } }); render(); focusTitle(); },
   red: (form) => {
     const ids = picked(form, 'red');
