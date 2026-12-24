@@ -1,0 +1,532 @@
+import * as S from './safety.js';
+import * as P from './program.js';
+import { EXERCISES, figure } from './exercises.js';
+import { INFO } from './content.js';
+import { EMPTY, load, normalize, save, wipe } from './store.js';
+import { Countdown, keepAwake, signal, unlockSound } from './timer.js';
+
+const root = document.getElementById('app');
+const today = () => S.toIso(new Date());
+let state = load();
+let tab = 'dnes';
+let view = null; // null = záložka; jinak {name, ...}
+let session = null;
+let saveFailed = false;
+
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmt = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+const czDate = (iso) => S.toDate(iso).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
+const plural = (n, one, few, many) => `${n} ${n === 1 ? one : n >= 2 && n <= 4 ? few : many}`;
+const kg = (n) => n.toLocaleString('cs-CZ', { maximumFractionDigits: 1 });
+
+function commit(patch) {
+  state = { ...state, ...patch };
+  saveFailed = !save(state);
+}
+
+const checks = (list, chosen, name) => `<div class="checks">${list.map((i) => `
+  <label class="check"><input type="checkbox" name="${name}" value="${i.id}" ${chosen.includes(i.id) ? 'checked' : ''}><span>${i.label}</span></label>`).join('')}</div>`;
+const radios = (name, value, options) => `<div class="checks">${options.map(([v, l]) => `
+  <label class="check"><input type="radio" name="${name}" value="${v}" ${String(value) === String(v) ? 'checked' : ''} required><span>${l}</span></label>`).join('')}</div>`;
+const picked = (form, name) => new FormData(form).getAll(name);
+
+/* ---------- Úvodní dotazník ---------- */
+
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+/** Ikona na ploše má na iPhonu vlastní úložiště, proto se přidává před dotazníkem. */
+const installHint = () => (standalone ? '' : `<div class="note"><p><b>Nejdřív si aplikaci přidej na plochu.</b> ${ios
+    ? 'V Safari klepni na Sdílet a vyber Přidat na plochu. Potom ji otevři z nové ikony a vyplň otázky až tam, jinak se odpovědi nepřenesou.'
+    : 'V Chromu otevři nabídku ⋮ a vyber Přidat na plochu nebo Instalovat aplikaci. Potom ji otevři z nové ikony.'}</p></div>`);
+
+const STEPS = [
+  {
+    title: 'Vítej zpátky u sebe',
+    body: () => `<p>Projdeme pár otázek. Podle odpovědí aplikace pozná, jestli už smíš na plošinu, nebo zatím cvičit bez ní.</p>
+      <p>Odpovědi zůstanou jen v tomto telefonu. Aplikace nenahrazuje lékaře ani fyzioterapeuta.</p>${installHint()}`,
+    read: () => ({}),
+  },
+  {
+    title: 'Kdy a jak se miminko narodilo?',
+    body: (d) => `<label class="field">Datum porodu<input type="date" name="birthDate" required max="${today()}" value="${esc(d.birthDate ?? '')}"></label>
+      ${radios('birthType', d.birthDate ? d.birthType : '', [['vaginal', 'Vaginální porod'], ['cesarean', 'Císařský řez']])}
+      <label class="check"><input type="checkbox" name="pregnant" ${d.pregnant ? 'checked' : ''}><span>Jsem znovu těhotná, nebo to nemůžu vyloučit</span></label>`,
+    read: (f) => ({ birthDate: f.get('birthDate'), birthType: f.get('birthType'), pregnant: f.has('pregnant') }),
+  },
+  {
+    title: 'Máš teď něco z toho?',
+    body: (d) => `<p>Tyhle příznaky po porodu nečekají. Když nic nemáš, pokračuj dál.</p>${checks(S.RED_FLAGS, d.redFlags, 'redFlags')}`,
+    read: (f) => ({ redFlags: f.getAll('redFlags') }),
+  },
+  {
+    title: 'Hojení a souhlas',
+    body: (d) => `<p>Zaškrtni jen to, co opravdu platí.</p><div class="checks">
+      <label class="check"><input type="checkbox" name="healed" ${d.healed ? 'checked' : ''}><span>Rána je zhojená a krvácení po námaze nesílí</span></label>
+      <label class="check"><input type="checkbox" name="clearance" ${d.clearance ? 'checked' : ''}><span>Lékař nebo fyzioterapeut souhlasí, že můžu cvičit</span></label>
+      <label class="check"><input type="checkbox" name="plateClearance" ${d.plateClearance ? 'checked' : ''}><span>Ví i o vibrační plošině a souhlasí s ní</span></label></div>`,
+    read: (f) => ({ healed: f.has('healed'), clearance: f.has('clearance'), plateClearance: f.has('plateClearance') }),
+  },
+  {
+    title: 'Pánevní dno a břicho',
+    body: (d) => `<p>Co se ti v posledních týdnech děje?</p>${checks(S.PELVIC, d.pelvic, 'pelvic')}`,
+    read: (f) => ({ pelvic: f.getAll('pelvic') }),
+  },
+  {
+    title: 'Zdraví, které má znát lékař',
+    body: (d) => `<p>U těchto potíží má cvičení nejdřív posoudit lékař.</p>${checks(S.DOCTOR_FIRST, d.doctorFirst, 'doctorFirst')}`,
+    read: (f) => ({ doctorFirst: f.getAll('doctorFirst') }),
+  },
+  {
+    title: 'Kdy plošinu vynechat',
+    body: (d) => `<p>U těchto stavů zůstane plošina vypnutá. Cvičit bez ní můžeš.</p>${checks(S.PLATE_NO, d.plateNo, 'plateNo')}
+      <label class="check"><input type="checkbox" name="plateAsk" ${d.plateAsk ? 'checked' : ''}><span>U tělíska, plotének, umělého kloubu nebo jiné léčby mi lékař vibrace výslovně povolil</span></label>`,
+    read: (f) => ({ plateNo: f.getAll('plateNo'), plateAsk: f.has('plateAsk') }),
+  },
+  {
+    title: 'Jaké nejvyšší číslo rychlosti plošina ukáže?',
+    body: (d) => `<p>Návod uvádí 1 až 20, prodejci 1 až 99. Zkus to na prázdné plošině v ručním režimu a nestoupej na ni.</p>
+      ${radios('displayMax', d.displayMax, [[20, '20'], [99, '99']])}`,
+    read: (f) => ({ displayMax: +f.get('displayMax') }),
+  },
+];
+
+function screenSetup() {
+  const st = STEPS[view.step];
+  return `<form class="page setup" data-form="setup">
+    <progress max="${STEPS.length}" value="${view.step + 1}" aria-label="Krok ${view.step + 1} z ${STEPS.length}"></progress>
+    <h1>${st.title}</h1>${st.body(view.draft)}
+    <div class="row">${view.step || state.ready ? '<button type="button" class="quiet" data-act="setup-back">Zpět</button>' : ''}
+    <button class="main">${view.step === STEPS.length - 1 ? 'Uložit a zobrazit výsledek' : 'Pokračovat'}</button></div></form>`;
+}
+
+function openSetup() {
+  view = { name: 'setup', step: 0, draft: { ...state, redFlags: [] } };
+  render();
+}
+
+/* ---------- Dnes ---------- */
+
+const LEVEL_TEXT = {
+  light: ['Zatím hojení', 'Dech, pánevní dno a krátké procházky. Plošina počká.'],
+  offplate: ['Cvičíš bez plošiny', 'Posilování a chůze ano, plošina zůstává vypnutá.'],
+  plate: ['Plošina je povolená', 'Nejvýš třikrát týdně, nikdy dva dny po sobě.'],
+};
+const NOTICE = {
+  watch: 'Po posledním cvičení se objevily potíže. Uber, a když se vrátí, ozvi se fyzioterapeutovi.',
+  back: 'Potíže se opakovaly, proto se program vrátil o fázi zpět. Prober je s lékařem nebo fyzioterapeutem.',
+  paused: 'Potíže se opakovaly, plošina je pozastavená. Znovu ji povolíš v nastavení, až ji schválí lékař nebo fyzioterapeut.',
+};
+const PLAN_TITLE = { plate: 'Plošina', strength: 'Posilování bez plošiny', walk: 'Procházka a pánevní dno', light: 'Klidný režim' };
+
+function stopScreen(ids) {
+  const urgent = S.urgencyOf(ids) === '155';
+  const items = S.RED_FLAGS.filter((f) => ids.includes(f.id));
+  return `<div class="page stop"><h1>${urgent ? 'Necvič a volej 155' : 'Necvič a ještě dnes volej lékaře'}</h1>
+    <ul>${items.map((i) => `<li>${i.label}</li>`).join('')}</ul>
+    <p>${urgent ? 'Řekni, že jsi po porodu, a uveď kdy. Nezůstávej sama a neřiď auto.' : 'Zavolej gynekologovi, porodnici nebo praktikovi. Když se nedovoláš nebo se to zhoršuje, jeď na pohotovost.'}</p>
+    <a class="main danger" href="tel:155">Volat 155</a>
+    ${ids.includes('mind') ? '<a class="main plain" href="tel:116123">Linka první psychické pomoci 116 123</a>' : ''}
+    <button class="quiet" data-act="setup">Lékař mě zkontroloval, projít otázky znovu</button></div>`;
+}
+
+function screenToday() {
+  const t = today();
+  const ev = S.evaluate(state, t);
+  if (ev.level === 'stop') {
+    if (state.redFlags.length) return stopScreen(state.redFlags);
+    return `<div class="page"><h1>Teď ne</h1><p>${ev.reasons[0]}</p><button class="quiet" data-act="setup">Změnit odpovědi</button></div>`;
+  }
+  if (ev.level !== 'light' && !state.phaseStart) commit({ phaseStart: t });
+  const phase = ev.level === 'light' ? 0 : state.phase;
+  const head = `<header class="hero"><p>${plural(ev.weeks, 'týden', 'týdny', 'týdnů')} od porodu</p>
+    <h1>${P.PHASES[phase].name}</h1><p>${P.PHASES[phase].aim}</p></header>`;
+  const daily = state.daily?.date === t ? state.daily.answers : null;
+  return `<div class="page">${head}
+    ${state.notice ? `<p class="note">${NOTICE[state.notice]}</p>` : ''}
+    ${daily ? planCard(ev, daily) : dailyForm()}
+    ${advanceCard(ev)}
+    ${habits(t)}
+    <section class="status"><h2>${LEVEL_TEXT[ev.level][0]}</h2><p>${LEVEL_TEXT[ev.level][1]}</p>
+      ${ev.reasons.length ? `<ul>${ev.reasons.map((r) => `<li>${r}</li>`).join('')}</ul>` : ''}
+      <button class="quiet" data-act="setup">Změnit zdravotní odpovědi</button></section></div>`;
+}
+
+const dailyForm = () => `<form class="card" data-form="daily"><h2>Jak ti dnes je?</h2>
+  <p>Když nic nezaškrtneš, znamená to, že je ti dobře.</p>${checks(S.DAILY, [], 'daily')}
+  <button class="main">Ukázat dnešní cvičení</button>
+  <button type="button" class="quiet alarm" data-act="red">Mám varovný příznak</button>
+  <p class="small">Třeba bolest na hrudi, dušnost, silné krvácení, horečka, otok lýtka nebo silná bolest hlavy.</p></form>`;
+
+function currentPlan() {
+  const t = today();
+  const d = S.dailyLevel(S.evaluate(state, t).level, state.daily?.answers ?? []);
+  return P.plan(state, d.level, d.short, t);
+}
+
+function planCard(ev, answers) {
+  const p = currentPlan();
+  if (p.type === 'rest') {
+    return `<section class="card"><h2>Dnes odpočívej</h2><p>Lehni si, napij se a najez. Když se to do zítřka nezlepší, zavolej lékaři.</p>
+      <button class="quiet" data-act="recheck">Změnilo se to</button><button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
+  }
+  if (P.trainedToday(state.log, today())) {
+    return `<section class="card"><h2>Dnes máš odcvičeno</h2><p>Sval sílí při odpočinku. Jestli máš chuť na víc, jdi se projít.</p>
+      <button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
+  }
+  const done = state.log.some((l) => l.date === today() && l.type === p.type);
+  const names = [...new Set(p.steps.filter((s) => s.ex).map((s) => EXERCISES[s.ex].name))];
+  const short = S.dailyLevel(ev.level, answers).short;
+  return `<section class="card plan">${figure(p.steps.find((s) => s.kind === 'plate')?.ex ?? p.steps.find((s) => s.ex && s.ex !== 'breath').ex)}
+    <h2>${PLAN_TITLE[p.type]}</h2>
+    <p class="facts">${P.minutes(p.steps)} minut${p.dose ? `, z toho na plošině ${p.dose.sets}× 1 minuta na stupeň ${p.dose.level} z ${state.displayMax}` : ''}</p>
+    ${short ? '<p>Dnes zkráceně, protože jsi unavená.</p>' : ''}${p.why ? `<p>${p.why}</p>` : ''}
+    <p class="small">${names.join(', ')}</p>
+    ${done ? '<p class="done">Dnes hotovo. Další kolo už není potřeba.</p>' : ''}
+    <button class="${done ? 'quiet' : 'main'}" data-act="start">${done ? 'Zacvičit si znovu' : 'Začít'}</button>
+    <button class="quiet" data-act="recheck">Změnit, jak mi je</button>
+    <button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
+}
+
+function advanceCard(ev) {
+  if (ev.level === 'light' || !P.advance(state, today()).ready) return '';
+  const next = P.PHASES[state.phase + 1];
+  return `<section class="card next"><h2>Máš splněno na fázi ${next.name}</h2><p>${next.aim} Nemusíš spěchat, zůstat můžeš, jak dlouho chceš.</p>
+    <button class="main" data-act="advance">Přejít na fázi ${next.name}</button></section>`;
+}
+
+function habits(t) {
+  const n = state.pelvicDone[t] ?? 0;
+  const walked = state.log.filter((l) => l.date === t && l.type === 'walk').reduce((s, l) => s + l.min, 0);
+  return `<section class="habits"><div><h2>Pánevní dno</h2><p>Dnes ${n} ze 3 krátkých tréninků</p>
+      <div class="row"><button class="chip" data-act="pelvic" ${n >= 3 ? 'disabled' : ''}>Mám hotovo</button>
+      ${n ? '<button class="chip ghosted" data-act="pelvic-undo">Vrátit</button>' : ''}<button class="chip ghosted" data-act="show" data-id="pelvic">Jak na to</button></div></div>
+    <div><h2>Chůze</h2><p>Dnes ${walked} minut</p><div class="row">${[10, 15, 30].map((m) => `<button class="chip" data-act="walk" data-min="${m}">+${m} min</button>`).join('')}
+      ${walked ? '<button class="chip ghosted" data-act="walk-undo">Vrátit</button>' : ''}</div></div></section>`;
+}
+
+function screenRed() {
+  return `<form class="page" data-form="red"><h1>Co se děje?</h1>${checks(S.RED_FLAGS, [], 'red')}
+    <button class="main danger">Co mám dělat</button><button type="button" class="quiet" data-act="close">Nic z toho, zpět</button></form>`;
+}
+
+/* ---------- Průběh cvičení ---------- */
+
+const wavePath = (() => {
+  let d = 'M0 40';
+  for (let x = 0; x < 800; x += 40) d += `Q${x + 10} 8 ${x + 20} 40T${x + 40} 40`;
+  return d;
+})();
+const wave = `<div class="wave" aria-hidden="true"><svg viewBox="0 0 400 80" preserveAspectRatio="none"><path class="back" d="${wavePath}"/></svg>
+  <div class="fill"><svg viewBox="0 0 400 80" preserveAspectRatio="none"><path d="${wavePath}"/></svg></div></div>`;
+
+function startSession() {
+  unlockSound();
+  keepAwake(true);
+  const p = currentPlan();
+  session = { type: p.type, steps: p.steps, i: 0, timer: null, active: 0, stamp: Date.now(), plateDone: 0, est: P.minutes(p.steps) };
+  view = { name: 'session' };
+  enterStep();
+}
+
+function enterStep() {
+  session.timer?.stop();
+  session.timer = null;
+  const s = session.steps[session.i];
+  if (!s) return finishSession();
+  if (s.kind === 'plate') countPlate();
+  if (s.sec) {
+    let lastBeep = null;
+    session.timer = new Countdown(s.sec, (left, done) => {
+      const el = root.querySelector('.clock');
+      if (el) el.textContent = fmt(left);
+      root.querySelector('.fill')?.style.setProperty('width', `${done * 100}%`);
+      if (left <= 3 && left > 0 && left !== lastBeep) { lastBeep = left; signal('tick', state.sound); }
+    }, nextStep);
+  }
+  render();
+  if (s.sec) {
+    signal(s.kind === 'rest' ? 'rest' : 'work', state.sound);
+    session.timer.start();
+  }
+  return undefined;
+}
+
+/** První minutu zapíše už na jejím začátku, aby týdenní limit platil i po zavření aplikace. */
+function countPlate() {
+  session.plateDone += 1;
+  if (session.plateDone > 1) return;
+  session.entry = { type: 'plate', date: today(), min: 1, symptoms: [] };
+  commit({ log: [...state.log, session.entry] });
+}
+
+function nextStep() {
+  session.i += 1;
+  enterStep();
+}
+
+function finishSession() {
+  session.timer?.stop();
+  keepAwake(false);
+  const elapsed = Math.round((Date.now() - session.stamp) / 60000);
+  session.min = Math.max(1, Math.min(elapsed, session.est));
+  view = { name: 'after' };
+  render();
+}
+
+function screenSession() {
+  const s = session.steps[session.i];
+  const foot = (main) => `<div class="row">${main}</div><button class="quiet end" data-act="end">Ukončit cvičení</button>`;
+  const top = `<progress max="${session.steps.length}" value="${session.i + 1}" aria-label="Krok ${session.i + 1} z ${session.steps.length}"></progress>`;
+  if (s.kind === 'setup') {
+    return `<div class="session"><div class="top">${top}</div><h1>Připrav plošinu</h1><ul class="prep">
+      <li>Miminko je v postýlce, mimo dosah. Děti a zvířata jsou stranou.</li>
+      <li>Na dosah ruky máš pevnou opěrku a židli.</li>
+      <li>Zapni plošinu, tlačítkem MODE zvol na displeji MA.</li>
+      <li>Rychlost nastavíš po spuštění na stupeň <strong>${s.level}</strong> z ${state.displayMax}. Víc dnes ne.</li>
+      <li>Kolena pokrčená, chodidla blízko u sebe.</li></ul>
+      ${foot('<button class="main" data-act="next">Mám připraveno</button>')}</div>`;
+  }
+  if (s.kind === 'off') {
+    return `<div class="session"><div class="top">${top}</div><h1>Vypni plošinu</h1><p>Slez pomalu, přidržuj se. Chvíli stůj na zemi, může tě brnět v nohou.</p><p>Plošinu odpoj ze zásuvky.</p>
+      ${foot('<button class="main" data-act="next">Je vypnutá</button>')}</div>`;
+  }
+  const rest = s.kind === 'rest';
+  const paused = view.paused;
+  const ex = EXERCISES[rest ? s.next : s.ex];
+  let title = ex.name;
+  let sub = '';
+  if (rest) {
+    title = s.first ? 'Stoupni si a spusť plošinu' : 'Pauza, zastav plošinu';
+    sub = s.first ? `Začínáš cvikem ${ex.name}.` : `Další bude ${ex.name}. Před koncem pauzy plošinu znovu spusť a zkontroluj stupeň ${s.level}.`;
+  } else if (s.kind === 'plate') sub = `${s.n}. minuta z ${s.of}, stupeň ${s.level} z ${state.displayMax}`;
+  else if (s.ex === 'pelvic') sub = '10 dlouhých stahů, potom 10 rychlých';
+  else if (s.kind === 'reps') sub = `${s.reps} opakování${['clam', 'birddog', 'deadbug'].includes(s.ex) ? ' na každou stranu' : ''}${s.sets > 1 ? `, série ${s.set} z ${s.sets}` : ''}`;
+  const timer = s.sec ? `<div class="clock" role="timer">${fmt(Math.ceil((session.timer?.left ?? s.sec * 1000) / 1000))}</div>${wave}` : `<div class="clock">${s.reps}×</div>`;
+  return `<div class="session ${s.kind}" data-running="${paused ? 'false' : 'true'}"><div class="top">${top}</div>${figure(rest ? s.next : s.ex)}
+    <h1 aria-live="assertive">${title}</h1><p class="sub">${sub}</p>${timer}
+    <ul class="tips">${ex.steps.map((x) => `<li>${x}</li>`).join('')}</ul><p class="avoid">${ex.avoid}</p>
+    ${foot(s.sec ? `<button class="main" data-act="pause">${paused ? 'Pokračovat' : 'Pozastavit'}</button><button class="quiet" data-act="next">${rest ? 'Přeskočit pauzu' : 'Další'}</button>` : '<button class="main" data-act="next">Hotovo</button>')}</div>`;
+}
+
+function togglePause(force) {
+  const t = session?.timer;
+  if (!t || view?.name !== 'session') return;
+  if (t.running) t.pause(); else if (!force) t.start();
+  const el = root.querySelector('.session');
+  el.dataset.running = t.running;
+  el.querySelector('[data-act=pause]').textContent = t.running ? 'Pozastavit' : 'Pokračovat';
+}
+
+const screenEnd = () => `<div class="session"><h1>Ukončit cvičení?</h1>${session.steps.some((s) => s.kind === 'plate') ? '<p>Nejdřív zastav plošinu a slez.</p>' : ''}
+  <button class="main" data-act="end-ok">Ukončit a uložit</button><button class="quiet" data-act="resume">Pokračovat ve cvičení</button>
+  <button class="quiet alarm" data-act="red">Mám varovný příznak</button></div>`;
+
+const screenAfter = () => `<form class="page" data-form="after"><h1>Jak se cítíš po cvičení?</h1>
+  <p>Zaškrtni, co se objevilo během cvičení nebo hned po něm. Podle toho se upraví další tréninky.</p>${checks(P.AFTER, [], 'after')}
+  <button class="main">Uložit</button><button type="button" class="quiet alarm" data-act="red">Mám varovný příznak</button></form>`;
+
+/** Zapíše trénink. Krátce přerušený se uloží taky, jen s menším časem. */
+function logSession(symptoms) {
+  if (!session) return;
+  const { type, min, plateDone, entry: early } = session;
+  session = null;
+  if (type === 'plate' && !plateDone && !symptoms.length) return;
+  const entry = { type, date: early?.date ?? today(), min: min ?? 1, symptoms };
+  const next = { ...state, log: [...state.log.filter((l) => l !== early), entry] };
+  commit(['plate', 'strength'].includes(type) ? P.afterFeedback(next, today()) : next);
+}
+
+/* ---------- Cviky, Pokrok, Info ---------- */
+
+function screenMoves() {
+  const group = (title, note, filter) => `<section><h2>${title}</h2>${note}<div class="moves">${Object.entries(EXERCISES).filter(([, e]) => filter(e)).map(([id, e]) => `
+    <button data-act="show" data-id="${id}">${figure(id)}<span>${e.name}</span></button>`).join('')}</div></section>`;
+  return `<div class="page"><h1>Cviky</h1>${group('Bez plošiny', '', (e) => !e.plate)}
+    ${group('Na plošině', '<p>Jen když ti ji aplikace na obrazovce Dnes povolí.</p>', (e) => e.plate)}</div>`;
+}
+
+function screenMove() {
+  const e = EXERCISES[view.id];
+  return `<div class="page move">${figure(view.id)}<h1>${e.name}</h1><ol>${e.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+    <p class="note">${e.avoid}</p><button class="quiet" data-act="close">Zpět</button></div>`;
+}
+
+function weightChart(ws) {
+  const pts = ws.slice(-20);
+  if (pts.length < 2) return '';
+  const xs = pts.map((w) => S.daysBetween(pts[0].date, w.date));
+  const ys = pts.map((w) => w.kg);
+  const lo = Math.min(...ys) - 0.5;
+  const hi = Math.max(...ys) + 0.5;
+  const at = (i) => [8 + (xs[i] / (xs.at(-1) || 1)) * 284, 8 + ((hi - ys[i]) / (hi - lo)) * 74];
+  return `<svg class="chart" viewBox="0 0 300 90" role="img" aria-label="Vývoj váhy od ${kg(ys[0])} do ${kg(ys.at(-1))} kg"><polyline points="${pts.map((_, i) => at(i).join(',')).join(' ')}"/>${pts.map((_, i) => `<circle cx="${at(i)[0]}" cy="${at(i)[1]}" r="4"/>`).join('')}</svg>
+    <p class="small axis"><span>${czDate(pts[0].date)}: ${kg(ys[0])} kg</span><span>${czDate(pts.at(-1).date)}: ${kg(ys.at(-1))} kg</span></p>`;
+}
+
+function screenProgress() {
+  const t = today();
+  const light = ['light', 'stop'].includes(S.evaluate(state, t).level);
+  const w = P.week(state, t);
+  const adv = P.advance(state, t);
+  const trend = P.weightTrend(state.weights, t);
+  const days = Array.from({ length: 28 }, (_, i) => S.toIso(new Date(S.toDate(t).getTime() - (27 - i) * S.DAY)));
+  const kind = (d) => {
+    const types = state.log.filter((l) => l.date === d).map((l) => l.type);
+    return ['plate', 'strength', 'walk', 'light'].find((k) => types.includes(k)) ?? 'none';
+  };
+  const names = { plate: 'plošina', strength: 'posilování', walk: 'chůze', light: 'klidný režim', none: 'volno' };
+  return `<div class="page"><h1>Pokrok</h1>
+    <section><h2>Posledních 7 dní</h2>${light ? `<p>Ve fázi hojení se nic nehoní. Pohyb: ${w.minutes} minut.</p>` : `
+      <p class="big">${w.minutes} <span>ze 120 minut pohybu</span></p><progress max="120" value="${Math.min(120, w.minutes)}" aria-label="Minuty pohybu"></progress>
+      <p>Aktivní dny: ${w.days}, cíl jsou aspoň 4. Počítá se svižná chůze a posilování. Čas na plošině ne, ten je navíc: ${w.plate} ze 3.</p>`}</section>
+    <section><h2>Poslední čtyři týdny</h2><div class="month" role="img" aria-label="Počet dní s pohybem: ${days.filter((d) => kind(d) !== 'none').length} z 28">${days.map((d) => `<i class="${kind(d)}"></i>`).join('')}</div>
+      <p class="legend">${['plate', 'strength', 'walk', 'light'].map((k) => `<span><i class="${k}"></i>${names[k]}</span>`).join('')}</p></section>
+    <section><h2>Cesta programem</h2><ol class="path">${[0, 1, 2, 3].map((n) => { const cur = light ? 0 : state.phase; return `<li class="${n < cur ? 'past' : n === cur ? 'now' : ''}" ${n === cur ? 'aria-current="step"' : ''}><b>${P.PHASES[n].name}</b><span>${P.PHASES[n].aim}</span></li>`; }).join('')}</ol>
+      ${!light && adv.needs.length ? `<p>Do další fáze: ${adv.needs.join(', ')}.</p>` : ''}</section>
+    <section><h2>Váha a pas</h2><p>Nepovinné. Stačí jednou týdně, ráno.</p>${weightChart(state.weights)}
+      ${trend !== null && trend < -0.5 ? `<p class="note">Ubýváš asi ${kg(-trend)} kg za týden, a to je rychle. Přidej na jídle, hlavně když kojíš, a řekni o tom lékaři.</p>` : ''}
+      <form data-form="weight" class="weight"><label class="field">Váha v kg<input name="kg" type="text" inputmode="decimal" autocomplete="off" required></label>
+      <label class="field">Pas v cm<input name="waist" type="text" inputmode="decimal" autocomplete="off"></label><button class="main">Zapsat</button><p class="error" role="alert"></p></form>
+      ${state.weights.length ? `<ul class="list">${state.weights.map((x, i) => [x, i]).slice(-5).reverse().map(([x, i]) => `<li><span>${czDate(x.date)}</span><span>${kg(x.kg)} kg${x.waist ? `, pas ${kg(x.waist)} cm` : ''}</span><button class="chip ghosted" data-act="weight-del" data-i="${i}" aria-label="Smazat záznam z ${czDate(x.date)}">Smazat</button></li>`).join('')}</ul>` : ''}</section></div>`;
+}
+
+const screenInfo = () => `<div class="page"><h1>Info</h1>${INFO.map(([t, h]) => `<details><summary>${t}</summary>${h}</details>`).join('')}
+  <section><h2>Nastavení</h2>
+    <label class="check"><input type="checkbox" data-act="sound" ${state.sound ? 'checked' : ''}><span>Zvukové signály (vypni, když miminko spí)</span></label>
+    <button class="quiet" data-act="setup">Změnit zdravotní odpovědi a plošinu</button></section>
+  <section><h2>Tvoje data</h2><p>Jsou jen v tomto telefonu. Bez zálohy o ně přijdeš, když smažeš data prohlížeče.${state.lastBackup ? ` Poslední záloha: ${czDate(state.lastBackup)}.` : ''}</p>
+    <button class="quiet" data-act="export">Stáhnout zálohu</button>
+    <label class="quiet file">Obnovit ze zálohy<input type="file" accept="application/json,.json" data-act="import"></label>
+    <button class="quiet alarm" data-act="wipe">Smazat všechna data</button><p class="error" role="alert"></p></section>
+  <p class="small">Aplikace není zdravotnický prostředek. Při pochybnostech rozhoduje lékař nebo fyzioterapeut.</p></div>`;
+
+const screenWipe = () => `<div class="page"><h1>Smazat všechna data?</h1><p>Zmizí odpovědi, tréninky i váha. Vrátit to nejde.</p>
+  <button class="main danger" data-act="wipe-ok">Smazat všechna data</button><button class="quiet" data-act="close">Nechat</button></div>`;
+
+/* ---------- Vykreslení a události ---------- */
+
+const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cviky', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Info', screenInfo] };
+const VIEWS = { setup: screenSetup, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, wipe: screenWipe };
+
+/** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami. */
+const nbsp = (html) => html.replace(/>[^<]+/g, (t) => t.replace(/(?<=[\s>(])([aikosuvz]) /gi, '$1\u00a0'));
+
+function render() {
+  if (!state.ready && !view) view = { name: 'setup', step: 0, draft: structuredClone(EMPTY) };
+  const dark = ['session', 'end'].includes(view?.name);
+  document.body.classList.toggle('dark', dark);
+  root.innerHTML = nbsp(`${saveFailed ? '<p class="note fail">Prohlížeč data neukládá. Otevři aplikaci mimo anonymní režim.</p>' : ''}
+    <main tabindex="-1">${view ? VIEWS[view.name]() : TABS[tab][1]()}</main>
+    ${view ? '' : `<nav aria-label="Hlavní">${Object.entries(TABS).map(([id, [l]]) => `<button data-act="tab" data-id="${id}" ${id === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('')}</nav>`}`);
+  window.scrollTo(0, 0);
+}
+
+function go(name, extra = {}) {
+  view = name ? { name, ...extra } : null;
+  render();
+  root.querySelector('main').focus({ preventScroll: true });
+}
+
+function rerender() {
+  const y = window.scrollY;
+  render();
+  window.scrollTo(0, y);
+}
+
+const ACTIONS = {
+  tab: (el) => { tab = el.dataset.id; go(null); },
+  setup: openSetup,
+  'setup-back': () => { if (view.step) { view.step -= 1; render(); } else go(null); },
+  red: () => { togglePause(true); go('red', { back: view }); },
+  close: () => { const b = view.back; go(b?.name ?? null, { ...b, paused: true }); },
+  recheck: () => { commit({ daily: null }); render(); },
+  start: startSession,
+  next: () => { unlockSound(); nextStep(); },
+  pause: () => togglePause(),
+  end: () => { togglePause(true); go('end'); },
+  resume: () => { unlockSound(); view = { name: 'session' }; render(); session.timer?.start(); },
+  'end-ok': finishSession,
+  advance: () => { if (P.advance(state, today()).ready) { commit({ phase: state.phase + 1, phaseStart: today() }); render(); } },
+  pelvic: () => { const t = today(); commit({ pelvicDone: { ...state.pelvicDone, [t]: Math.min(3, (state.pelvicDone[t] ?? 0) + 1) } }); rerender(); },
+  'pelvic-undo': () => { const p = { ...state.pelvicDone }; const t = today(); if (p[t] > 1) p[t] -= 1; else delete p[t]; commit({ pelvicDone: p }); rerender(); },
+  walk: (el) => { commit({ log: [...state.log, { type: 'walk', date: today(), min: +el.dataset.min, symptoms: [] }] }); rerender(); },
+  'walk-undo': () => { const i = state.log.findLastIndex((l) => l.type === 'walk' && l.date === today()); commit({ log: state.log.filter((_, j) => j !== i) }); rerender(); },
+  show: (el) => go('move', { id: el.dataset.id }),
+  'weight-del': (el) => { commit({ weights: state.weights.filter((_, i) => i !== +el.dataset.i) }); rerender(); },
+  export: () => {
+    commit({ lastBackup: today() });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+    a.download = `navrat-zaloha-${today()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    rerender();
+  },
+  wipe: () => go('wipe'),
+  'wipe-ok': () => { wipe(); state = structuredClone(EMPTY); tab = 'dnes'; go(null); },
+};
+
+root.addEventListener('click', (e) => {
+  const el = e.target.closest('button[data-act]');
+  if (el && !el.disabled) ACTIONS[el.dataset.act]?.(el);
+});
+
+root.addEventListener('change', async (e) => {
+  const act = e.target.dataset.act;
+  if (act === 'sound') commit({ sound: e.target.checked });
+  if (act === 'import' && e.target.files[0]) {
+    let next = null;
+    try { next = normalize(JSON.parse(await e.target.files[0].text())); } catch { /* neplatný soubor */ }
+    if (next) { commit(next); tab = 'dnes'; go(null); } else root.querySelector('.error').textContent = 'Tohle není záloha z této aplikace. Vyber soubor navrat-zaloha.';
+  }
+});
+
+const FORMS = {
+  setup: (form) => {
+    Object.assign(view.draft, STEPS[view.step].read(new FormData(form)));
+    if (view.draft.redFlags.length || view.step === STEPS.length - 1) {
+      const complete = view.step === STEPS.length - 1;
+      // Přerušený dotazník uloží jen varovné příznaky, zbytek zůstává beze změny.
+      commit(complete
+        ? { ...view.draft, ready: true, daily: null, notice: null }
+        : { ...state, birthDate: view.draft.birthDate, birthType: view.draft.birthType, redFlags: view.draft.redFlags, ready: true });
+      tab = 'dnes';
+      go(null);
+    } else { view.step += 1; go('setup', view); }
+  },
+  daily: (form) => { commit({ daily: { date: today(), answers: picked(form, 'daily') } }); render(); },
+  red: (form) => {
+    const ids = picked(form, 'red');
+    if (!ids.length) { ACTIONS.close(); return; }
+    if (session) { session.timer?.stop(); keepAwake(false); session.min ??= 1; logSession([]); }
+    commit({ redFlags: ids });
+    tab = 'dnes';
+    go(null);
+  },
+  after: (form) => { logSession(picked(form, 'after')); tab = 'dnes'; go(null); },
+  weight: (form) => {
+    const read = (n) => { const v = String(new FormData(form).get(n)).trim().replace(',', '.'); return v === '' ? null : Number(v); };
+    const k = read('kg');
+    const waist = read('waist');
+    const bad = !(k >= 30 && k <= 250) ? 'Napiš váhu v kilogramech, třeba 68,5.' : waist !== null && !(waist >= 40 && waist <= 200) ? 'Napiš obvod pasu v centimetrech, třeba 82.' : '';
+    if (bad) { form.querySelector('.error').textContent = bad; return; }
+    commit({ weights: [...state.weights.filter((w) => w.date !== today()), { date: today(), kg: k, waist }] });
+    rerender();
+  },
+};
+
+root.addEventListener('submit', (e) => {
+  e.preventDefault();
+  FORMS[e.target.dataset.form]?.(e.target);
+});
+
+// Při odchodu z aplikace se čas zastaví. Výjimka je chůze: telefon bývá v kapse.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (session && session.steps[session.i]?.ex !== 'walk') togglePause(true);
+  } else if (view?.name === 'session') keepAwake(true);
+  else if (!view) render();
+});
+
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
