@@ -453,8 +453,10 @@ const screenWipe = () => `<div class="page"><h1>Smazat všechna data?</h1><p>Zmi
 const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cviky', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Info', screenInfo] };
 const VIEWS = { setup: screenSetup, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, wipe: screenWipe };
 
-/** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami. */
-const nbsp = (html) => html.replace(/>[^<]+/g, (t) => t.replace(/(?<=[\s>(])([aikosuvz]) /gi, '$1\u00a0'));
+/** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami.
+ * Dvakrát kvůli dvojicím („a s“); lookbehind by na iOS před 16.4 shodil celou aplikaci. */
+const glue = (t) => t.replace(/([\s>(])([aikosuvz]) /gi, '$1$2\u00a0');
+const nbsp = (html) => html.replace(/>[^<]+/g, (t) => glue(glue(t)));
 
 function render() {
   if (!state.ready && !view) view = { name: 'setup', step: 0, draft: structuredClone(EMPTY) };
