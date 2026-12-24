@@ -173,7 +173,7 @@ export const EXERCISES = {
   },
   birddog: {
     name: 'Opačná ruka a noha',
-    group: 'core', min: 2, do: ['reps', 6], easier: 'catcow', harder: 'bear',
+    group: 'core', min: 2, do: ['reps', 6], sides: true, easier: 'catcow', harder: 'bear',
     feel: 'V břiše a podél zad.',
     steps: ['Klekni si na čtyři, dlaně pod rameny, kolena pod kyčlemi.', 'S výdechem natáhni nohu a opačnou ruku.', 'Vydrž nádech a výdech, pak vyměň strany.'],
     avoid: 'Pánev se nenaklání, záda se neprohýbají.',
@@ -192,7 +192,7 @@ export const EXERCISES = {
   },
   deadbug: {
     name: 'Brouk na zádech',
-    group: 'core', min: 3, do: ['reps', 6], easier: 'kneelift',
+    group: 'core', min: 3, do: ['reps', 6], sides: true, easier: 'kneelift',
     feel: 'V podbřišku, záda drží v klidu.',
     steps: ['Lehni si na záda, kolena nad kyčlemi, ruce ke stropu.', 'S výdechem polož patu jedné nohy na zem.', 'Vrať ji a vyměň strany. Bedra zůstávají opřená.'],
     avoid: 'Vyklenuje se břicho do stříšky? Vrať se k podsazení pánve.',
@@ -226,7 +226,7 @@ export const GEAR = [
   { id: 'band', label: 'Posilovací guma nebo expandér' },
   { id: 'weight', label: 'Lehké činky nebo kettlebell' },
   { id: 'ball', label: 'Velký gymnastický míč' },
-  { id: 'machine', label: 'Multipress s kladkou a sedátkem' },
+  { id: 'machine', label: 'Multipress s kladkami a lavicí' },
 ];
 
 /**

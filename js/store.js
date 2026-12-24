@@ -1,14 +1,14 @@
 // Data zůstávají jen v tomto prohlížeči. Import prochází přísnou kontrolou.
 import { DISPLAY_MAX, DOCTOR_FIRST, PELVIC, PLATE_NO, RED_FLAGS, DAILY, toDate } from './safety.js';
-import { AFTER } from './program.js';
-import { GEAR } from './exercises.js';
+import { AFTER, FEEL } from './program.js';
+import { EXERCISES, GEAR } from './exercises.js';
 
 const KEY = 'navrat.v1';
 const RESUME = 'navrat.session';
 export const EMPTY = {
   v: 1, ready: false, birthDate: null, birthType: 'vaginal', healed: false, clearance: false,
   plateClearance: false, plateAsk: false, pregnant: false, redFlags: [], doctorFirst: [], plateNo: [], pelvic: [],
-  displayMax: null, setup: null, gear: null, sound: true, phase: 1, phaseStart: null, notice: null,
+  displayMax: null, setup: null, gear: null, loads: {}, sound: true, phase: 1, phaseStart: null, notice: null,
   daily: null, log: [], pelvicDone: {}, weights: [], lastBackup: null,
 };
 
@@ -36,14 +36,16 @@ export function normalize(raw) {
   s.lastBackup = date(raw.lastBackup);
   if (raw.daily && date(raw.daily.date)) s.daily = { date: raw.daily.date, answers: ids(DAILY, raw.daily.answers) };
   s.log = (Array.isArray(raw.log) ? raw.log : [])
-    .filter((l) => l && ['plate', 'strength', 'walk', 'light'].includes(l.type) && date(l.date) && num(l.min, 1, 600))
+    .filter((l) => l && ['plate', 'strength', 'walk', 'light', 'mobility'].includes(l.type) && date(l.date) && num(l.min, 1, 600))
     .map((l) => ({
       type: l.type, date: l.date, min: Math.round(l.min), symptoms: ids(AFTER, l.symptoms),
       ...(ids(AFTER, l.late).length && { late: ids(AFTER, l.late) }),
       ...(num(l.pct, 1, 60) && { pct: l.pct }),
+      ...(FEEL.some(([f]) => f === l.feel) && { feel: l.feel }),
       ...(l.open === true && { open: true }),
     }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  for (const [id, n] of Object.entries(raw.loads ?? {})) if (EXERCISES[id]?.load && num(n, 0.5, 60)) s.loads[id] = n;
   for (const [d, n] of Object.entries(raw.pelvicDone ?? {})) if (date(d) && [1, 2, 3].includes(n)) s.pelvicDone[d] = n;
   s.weights = (Array.isArray(raw.weights) ? raw.weights : [])
     .filter((w) => w && date(w.date) && num(w.kg, 30, 250))
@@ -78,11 +80,11 @@ export function saveResume(r) {
   try { if (r) localStorage.setItem(RESUME, JSON.stringify(r)); else localStorage.removeItem(RESUME); } catch { /* jen pohodlí, bez zápisu se obejde */ }
 }
 
-/** Platí jen dnes a jen pro stejně dlouhý trénink stejného typu. */
-export function loadResume(todayIso, type, count) {
+/** Platí jen dnes a jen pro tutéž sestavu (key = pořadí cviků). */
+export function loadResume(todayIso, type, count, key = '') {
   try {
     const r = JSON.parse(localStorage.getItem(RESUME));
-    const ok = r?.date === todayIso && r.type === type && r.count === count && type !== 'plate'
+    const ok = r?.date === todayIso && r.type === type && r.count === count && (r.key ?? '') === key && type !== 'plate'
       && Number.isInteger(r.i) && r.i > 0 && r.i < count && num(r.ms, 0, 86400000) !== null;
     return ok ? { i: r.i, ms: r.ms } : null;
   } catch { return null; }

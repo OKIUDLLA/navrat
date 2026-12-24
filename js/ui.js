@@ -1,6 +1,7 @@
 import * as S from './safety.js';
 import * as P from './program.js';
 import { EXERCISES, GEAR, GROUPS, blockReason, figure } from './exercises.js';
+import { NEEDS, SETS, build, setReason } from './workouts.js';
 import { INFO } from './content.js';
 import { EMPTY, load, loadResume, normalize, save, saveResume, wipe } from './store.js';
 import { Countdown, keepAwake, signal, unlockSound } from './timer.js';
@@ -135,7 +136,7 @@ const NOTICE = {
   bleeding: 'Po cvičení zesílilo krvácení, proto je teď jen klidný režim. Zavolej gynekologovi. Až to bude v pořádku, změň zdravotní odpovědi.',
   paused: 'Potíže se opakovaly, plošina je pozastavená. Znovu ji povolíš v nastavení, až ji schválí lékař nebo fyzioterapeut.',
 };
-const PLAN_TITLE = { plate: 'Plošina', strength: 'Posilování bez plošiny', walk: 'Procházka a pánevní dno', light: 'Klidný režim' };
+const PLAN_TITLE = { plate: 'Plošina', strength: 'Posilování', walk: 'Procházka a pánevní dno', mobility: 'Uvolnění', light: 'Klidný režim' };
 
 function stopScreen(ids) {
   const urgent = S.urgencyOf(ids) === '155';
@@ -166,6 +167,7 @@ function screenToday() {
     ${daily ? planCard(ev, daily) : dailyForm()}
     ${advanceCard(ev)}
     ${gearCard(ev)}
+    ${needs()}
     ${habits(t)}
     ${backupCard(t)}
     <section class="status"><h2>${LEVEL_TEXT[ev.level][0]}</h2><p>${LEVEL_TEXT[ev.level][1]}</p>
@@ -198,11 +200,12 @@ function planCard(ev, answers) {
   }
   const done = state.log.some((l) => l.date === today() && l.type === p.type);
   const names = [...new Set(p.steps.filter((s) => s.ex).map((s) => EXERCISES[s.ex].name))];
-  const resume = done ? null : loadResume(today(), p.type, p.steps.length);
+  const resume = done ? null : savedStep(p);
   return `<section class="card plan">${figure(p.steps.find((s) => s.kind === 'plate')?.ex ?? p.steps.find((s) => s.ex && s.ex !== 'breath').ex)}
     <h2>${PLAN_TITLE[p.type]}</h2>
-    <p class="facts">${P.minutes(p.steps)} minut${p.dose ? `, z toho na plošině ${p.dose.sets}× 1 minuta na stupeň ${p.dose.level} z ${state.displayMax}` : ''}</p>
+    <p class="facts">${P.minutes(p.steps)} minut${p.dose ? `, z toho na plošině ${p.dose.sets}× 1 minuta na stupeň ${p.dose.level} z ${state.displayMax}` : p.variant === undefined ? '' : `, sestava ${'ABC'[p.variant]} ze tří`}</p>
     ${p.ease ? `<p>${p.ease}</p>` : ''}${p.why ? `<p>${p.why}</p>` : ''}
+    ${p.type === 'strength' && !p.ease && P.canAdd(state) ? '<p>Poslední dvě posilování byla lehká. Jestli chceš, přidej dvě opakování nebo o kousek těžší činku.</p>' : ''}
     <p class="small">${names.join(', ')}</p>
     ${done ? '<p class="done">Dnes hotovo. Další kolo už není potřeba.</p>' : ''}
     ${resume ? `<button class="main" data-act="resume-saved">Pokračovat od kroku ${resume.i + 1} z ${p.steps.length}</button>` : ''}
@@ -210,6 +213,12 @@ function planCard(ev, answers) {
     <button class="quiet" data-act="recheck">Změnit, jak mi je</button>
     <button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
 }
+
+const stepsKey = (steps) => steps.map((s) => s.ex).join();
+const savedStep = (p) => loadResume(today(), p.type, p.steps.length, stepsKey(p.steps));
+
+const needs = () => `<section><h2>Co dnes potřebuješ?</h2><p>Krátké sestavy navíc, když máš chuť nebo tě něco bolí od nošení.</p>
+  <div class="row">${NEEDS.map(([id, l]) => `<button class="chip ghosted" data-act="need" data-id="${id}">${l}</button>`).join('')}</div></section>`;
 
 function advanceCard(ev) {
   if (ev.level === 'light' || !P.advance(state, today()).ready) return '';
@@ -250,10 +259,9 @@ const wavePath = (() => {
 const wave = `<div class="wave" aria-hidden="true"><svg viewBox="0 0 400 80" preserveAspectRatio="none"><path class="back" d="${wavePath}"/></svg>
   <div class="fill"><svg viewBox="0 0 400 80" preserveAspectRatio="none"><path d="${wavePath}"/></svg></div></div>`;
 
-function startSession(from = { i: 0, ms: 0 }) {
+function startSession(from = { i: 0, ms: 0 }, p = currentPlan()) {
   unlockSound();
   keepAwake(true);
-  const p = currentPlan();
   session = { type: p.type, pct: p.dose?.pct, steps: p.steps, i: from.i, timer: null, stamp: Date.now() - from.ms, plateDone: 0, est: P.minutes(p.steps) };
   view = { name: 'session' };
   enterStep();
@@ -265,7 +273,7 @@ function enterStep() {
   const s = session.steps[session.i];
   if (!s) return finishSession();
   if (s.kind === 'plate') countPlate();
-  if (session.type !== 'plate') saveResume({ date: today(), type: session.type, count: session.steps.length, i: session.i, ms: Date.now() - session.stamp });
+  if (session.type !== 'plate') saveResume({ date: today(), type: session.type, count: session.steps.length, key: stepsKey(session.steps), i: session.i, ms: Date.now() - session.stamp });
   if (s.sec) {
     let lastBeep = null;
     let warned = false;
@@ -302,7 +310,7 @@ function announce(s) {
   if (!s.sec) return root.querySelector('h1').textContent;
   const name = EXERCISES[s.kind === 'rest' ? s.next : s.ex].name;
   const time = s.sec >= 60 ? plural(Math.round(s.sec / 60), 'minuta', 'minuty', 'minut') : `${s.sec} vteřin`;
-  return s.kind === 'rest' ? `Pauza, zastav plošinu. Další bude ${name}.` : `${name}, ${time}${s.level ? `, stupeň ${s.level}` : ''}.`;
+  return s.kind === 'rest' ? `Pauza, zastav plošinu. Další bude ${name}.` : `${name}, ${time}${s.level ? `, stupeň ${s.level}` : ''}${s.side === 2 ? ', druhá strana' : ''}.`;
 }
 
 /** Dokončený krok se započítá i do denních návyků; přeskočený ne. */
@@ -327,6 +335,9 @@ function finishSession() {
   say('');
   go('after');
 }
+
+/** Série a naposledy použitá váha. */
+const series = (s) => [...(s.sets > 1 ? [`série ${s.set} z ${s.sets}`] : []), ...(state.loads[s.ex] ? [`naposledy ${kg(state.loads[s.ex])} kg`] : [])];
 
 function screenSession() {
   const s = session.steps[session.i];
@@ -360,7 +371,8 @@ function screenSession() {
     sub = `Další bude ${ex.name}. Před koncem pauzy plošinu znovu spusť a zkontroluj stupeň\u00a0${s.level}.`;
   } else if (s.kind === 'plate') sub = `${s.n}. minuta z ${s.of}, stupeň ${s.level} z ${state.displayMax}`;
   else if (s.ex === 'pelvic') sub = '10 dlouhých stahů, potom 10 rychlých';
-  else if (s.kind === 'reps') sub = `${s.reps} opakování${['clam', 'birddog', 'deadbug'].includes(s.ex) ? ' na každou stranu' : ''}${s.sets > 1 ? `, série ${s.set} z ${s.sets}` : ''}`;
+  else if (s.kind === 'reps') sub = [`${s.reps} opakování${ex.sides ? ' na každou stranu' : ''}`, ...series(s)].join(', ');
+  else sub = [...(s.side ? [s.side === 1 ? 'první strana' : 'druhá strana'] : []), ...series(s)].join(', ');
   const timer = s.sec ? `<div class="clock" role="timer">${fmt(Math.ceil((session.timer?.left ?? s.sec * 1000) / 1000))}</div>${wave}` : `<div class="clock">${s.reps}×</div>`;
   return `<div class="session ${s.kind}" data-running="${paused ? 'false' : 'true'}"><div class="top">${top}</div>${figure(rest ? s.next : s.ex)}
     <h1>${title}</h1><p class="sub">${sub}</p>${timer}
@@ -381,12 +393,19 @@ const screenEnd = () => `<div class="session"><h1>Ukončit cvičení?</h1>${sess
   <button class="main" data-act="end-ok">Ukončit a uložit</button><button class="quiet" data-act="resume">Pokračovat ve cvičení</button>
   <button class="quiet alarm" data-act="red">Mám varovný příznak</button></div>`;
 
+/** Cviky se závažím, na které v tomto tréninku došlo. */
+const usedLoads = () => [...new Set((session?.steps ?? []).slice(0, session?.i).map((s) => s.ex).filter((id) => EXERCISES[id]?.load))];
+
 const screenAfter = (intro = '') => `<form class="page" data-form="after"><h1>Jak se cítíš po cvičení?</h1>
   <p>${intro}Zaškrtni, co se objevilo během cvičení nebo hned po něm. Podle toho se upraví další tréninky.</p>${checks(P.AFTER, [], 'after')}
+  ${session?.type === 'strength' ? `<h2 id="feel">Jaké to bylo?</h2><div class="checks" role="radiogroup" aria-labelledby="feel">${P.FEEL.map(([v, l]) => `
+    <label class="check"><input type="radio" name="feel" value="${v}"><span>${l}</span></label>`).join('')}</div>` : ''}
+  ${usedLoads().map((id) => `<label class="field">${EXERCISES[id].name}, váha v kg<input name="load-${id}" type="text" inputmode="decimal" autocomplete="off" value="${state.loads[id] ? kg(state.loads[id]) : ''}"></label>`).join('')}
+  <p class="error" role="alert"></p>
   <button class="main">Uložit</button><button type="button" class="quiet alarm" data-act="red">Mám varovný příznak</button></form>`;
 
 /** Zapíše trénink. Krátce přerušený se uloží taky, jen s menším časem. */
-function logSession(symptoms) {
+function logSession(symptoms, feel = null) {
   if (!session) {
     // Aplikace se zavřela uprostřed plošiny: potíže se doplní k už zapsanému tréninku.
     const open = state.log.find((l) => l.open);
@@ -397,14 +416,15 @@ function logSession(symptoms) {
   session = null;
   saveResume(null);
   if (type === 'plate' && !plateDone && !symptoms.length) return;
-  const entry = { type, date: early?.date ?? today(), min: min ?? 1, symptoms, ...(pct && { pct }) };
+  const entry = { type, date: early?.date ?? today(), min: min ?? 1, symptoms, ...(pct && { pct }), ...(feel && { feel }) };
   const next = { ...state, log: [...state.log.filter((l) => l !== early), entry] };
   commit(P.afterFeedback(next, today()));
 }
 
 /* ---------- Cviky, Pokrok, Info ---------- */
 
-let libGroup = 'all';
+let libGroup = 'sets';
+let libNeed = null;
 
 /** Dnešní úroveň; bez dnešní kontroly platí dlouhodobý stav. */
 function levelNow() {
@@ -415,20 +435,55 @@ function levelNow() {
 /** Proč cvik teď není na řadě. Před dotazníkem se nic nehodnotí. */
 const locked = (id) => (state.ready ? blockReason(id, state, levelNow()) : null);
 
+/** Sestava s dnešními povolenými cviky a důvodem, proč případně nejde. */
+function setPlan(set) {
+  const level = levelNow();
+  const d = S.dailyLevel(S.evaluate(state, today()).level, state.daily?.date === today() ? state.daily.answers : []);
+  const asked = state.daily?.date === today();
+  const steps = build(set.steps, state, level, set.type === 'strength' && (d.short || P.easeReason(state.log, today()) !== null));
+  const why = setReason(set, state, level, P.strengthRestReason(state.log, level, today())) ?? (asked ? null : 'Nejdřív na obrazovce Dnes odpověz, jak ti je.');
+  return { type: set.type, steps, why, later: why !== null && asked };
+}
+
+function setList() {
+  const list = SETS.filter((s) => !libNeed || s.needs.includes(libNeed));
+  return `<div class="filter" role="group" aria-label="Co potřebuješ">${[[null, 'Všechno'], ...NEEDS].map(([id, l]) => `
+    <button class="chip ${id === libNeed ? '' : 'ghosted'}" data-act="need" data-id="${id ?? ''}" aria-pressed="${id === libNeed}">${l}</button>`).join('')}</div>
+    <div class="sets">${list.map((s) => { const p = setPlan(s); return `<button data-act="set" data-id="${s.id}">${figure(s.key)}<span><b>${s.name}</b>${s.about}
+      <small>${p.steps.length ? `${plural(P.minutes(p.steps), 'minuta', 'minuty', 'minut')}, ` : ''}${s.type === 'strength' ? 'posilování' : 'uvolnění'}${p.later ? '. Teď ne' : ''}</small></span></button>`; }).join('')}</div>`;
+}
+
+function screenSet() {
+  const set = SETS.find((s) => s.id === view.id);
+  const p = setPlan(set);
+  const saved = p.why ? null : savedStep(p);
+  const rows = [...new Set(p.steps.map((s) => s.ex))].map((id) => {
+    const sets = p.steps.find((s) => s.ex === id).sets;
+    return `<button data-act="show" data-id="${id}">${figure(id)}<span>${EXERCISES[id].name}</span><small>${sets > 1 ? `${sets}× ` : ''}${doseText({ ...EXERCISES[id], do: [p.steps.find((s) => s.ex === id).kind, p.steps.find((s) => s.ex === id).sec ?? p.steps.find((s) => s.ex === id).reps] })}</small></button>`;
+  });
+  return `<div class="page"><h1>${set.name}</h1><p>${set.about}</p>
+    ${p.steps.length ? `<p class="facts">${plural(P.minutes(p.steps), 'minuta', 'minuty', 'minut')}, ${set.type === 'strength' ? 'počítá se místo dnešního tréninku' : 'jemné uvolnění navíc'}</p>` : ''}
+    ${p.why ? `<p class="note"><b>Teď ne.</b> ${p.why}</p>` : `${saved ? `<button class="main" data-act="set-resume" data-id="${set.id}">Pokračovat od kroku ${saved.i + 1} z ${p.steps.length}</button>` : ''}
+      <button class="${saved ? 'quiet' : 'main'}" data-act="set-start" data-id="${set.id}">${saved ? 'Začít od začátku' : 'Začít'}</button>`}
+    <section class="moves">${rows.join('')}</section><button class="quiet" data-act="close">Zpět</button></div>`;
+}
+
 function screenMoves() {
+  if (!state.ready && libGroup === 'sets') libGroup = 'all';
   const shown = GROUPS.filter(([g]) => libGroup === 'all' || g === libGroup);
   const group = ([g, title]) => `<section><h2>${title}</h2>${g === 'plate' ? '<p>Jen když ti ji aplikace na obrazovce Dnes povolí.</p>' : ''}<div class="moves">${
     Object.entries(EXERCISES).filter(([, e]) => e.group === g).map(([id, e]) => `
     <button data-act="show" data-id="${id}">${figure(id)}<span>${e.name}</span>${locked(id) ? '<small>Teď ne</small>' : ''}</button>`).join('')}</div></section>`;
-  return `<div class="page"><h1>Cviky</h1><div class="filter" role="group" aria-label="Skupina cviků">${[['all', 'Všechny'], ...GROUPS].map(([g, l]) => `
-    <button class="chip ${g === libGroup ? '' : 'ghosted'}" data-act="lib" data-id="${g}" aria-pressed="${g === libGroup}">${l}</button>`).join('')}</div>${shown.map(group).join('')}</div>`;
+  return `<div class="page"><h1>Cvičení</h1><div class="filter" role="group" aria-label="Skupina cviků">${[...(state.ready ? [['sets', 'Sestavy']] : []), ['all', 'Všechny cviky'], ...GROUPS].map(([g, l]) => `
+    <button class="chip ${g === libGroup ? '' : 'ghosted'}" data-act="lib" data-id="${g}" aria-pressed="${g === libGroup}">${l}</button>`).join('')}</div>${libGroup === 'sets' ? setList() : shown.map(group).join('')}</div>`;
 }
 
 /** Vybraný filtr zůstane v posuvném pruhu vidět. */
 function showFilter() {
-  const bar = root.querySelector('.filter');
-  const on = bar?.querySelector('[aria-pressed=true]');
-  if (on) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  for (const bar of root.querySelectorAll('.filter')) {
+    const on = bar.querySelector('[aria-pressed=true]');
+    if (on) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  }
 }
 
 const doseText = (e) => (e.do[0] === 'time' ? (e.do[1] < 60 ? `${e.do[1]} vteřin` : plural(Math.round(e.do[1] / 60), 'minuta', 'minuty', 'minut')) : `${e.do[1]} opakování`) + (e.sides ? ' na každou stranu' : '');
@@ -472,15 +527,15 @@ function screenProgress() {
   const days = Array.from({ length: 28 }, (_, i) => S.toIso(new Date(S.toDate(t).getTime() - (27 - i) * S.DAY)));
   const kind = (d) => {
     const types = state.log.filter((l) => l.date === d).map((l) => l.type);
-    return ['plate', 'strength', 'walk', 'light'].find((k) => types.includes(k)) ?? 'none';
+    return ['plate', 'strength', 'walk', 'light', 'mobility'].find((k) => types.includes(k)) ?? 'none';
   };
-  const names = { plate: 'plošina', strength: 'posilování', walk: 'chůze', light: 'klidný režim', none: 'volno' };
+  const names = { plate: 'plošina', strength: 'posilování', walk: 'chůze', light: 'klidný režim', mobility: 'uvolnění', none: 'volno' };
   return `<div class="page"><h1>Pokrok</h1>
     <section><h2>Posledních 7 dní</h2>${light ? `<p>Ve fázi hojení se nic nehoní. Pohyb: ${w.minutes} minut.</p>` : `
       <p class="big">${w.minutes} <span>ze 120 minut pohybu</span></p><progress max="120" value="${Math.min(120, w.minutes)}" aria-label="Minuty pohybu"></progress>
       <p>Aktivní dny: ${w.days}, cíl jsou aspoň 4. Počítá se svižná chůze a posilování. Čas na plošině ne, ten je navíc: ${w.plate} ze 3.</p>`}</section>
     <section><h2>Poslední čtyři týdny</h2><div class="month" role="img" aria-label="Počet dní s pohybem: ${days.filter((d) => kind(d) !== 'none').length} z 28">${days.map((d) => `<i class="${kind(d)}"></i>`).join('')}</div>
-      <p class="legend">${['plate', 'strength', 'walk', 'light'].map((k) => `<span><i class="${k}"></i>${names[k]}</span>`).join('')}</p></section>
+      <p class="legend">${['plate', 'strength', 'walk', 'light', 'mobility'].map((k) => `<span><i class="${k}"></i>${names[k]}</span>`).join('')}</p></section>
     <section><h2>Cesta programem</h2><ol class="path">${[0, 1, 2, 3].map((n) => { const cur = light ? 0 : state.phase; return `<li class="${n < cur ? 'past' : n === cur ? 'now' : ''}" ${n === cur ? 'aria-current="step"' : ''}><b>${P.PHASES[n].name}</b><span>${P.PHASES[n].aim}</span></li>`; }).join('')}</ol>
       ${!light && adv.needs.length ? `<p>Do další fáze: ${adv.needs.join(', ')}.</p>` : ''}</section>
     <section><h2>Váha a pas</h2><p>Nepovinné. Stačí jednou týdně, ráno.</p>${weightChart(state.weights)}
@@ -507,8 +562,8 @@ const screenWipe = () => `<div class="page"><h1>Smazat všechna data?</h1><p>Zmi
 
 /* ---------- Vykreslení a události ---------- */
 
-const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cviky', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Info', screenInfo] };
-const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, wipe: screenWipe };
+const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cvičení', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Info', screenInfo] };
+const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, set: screenSet, wipe: screenWipe };
 
 /** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami.
  * Dvakrát kvůli dvojicím („a s“); lookbehind by na iOS před 16.4 shodil celou aplikaci. */
@@ -557,7 +612,7 @@ const ACTIONS = {
   close: () => { const { back: b, y } = view; go(b?.name ?? null, { ...b, paused: true }); if (y) window.scrollTo(0, y); },
   recheck: () => { commit({ daily: null }); render(); focusTitle(); },
   start: () => startSession(),
-  'resume-saved': () => { const p = currentPlan(); startSession(loadResume(today(), p.type, p.steps.length) ?? undefined); },
+  'resume-saved': () => { const p = currentPlan(); startSession(savedStep(p) ?? undefined, p); },
   next: () => { unlockSound(); nextStep(); },
   done: () => { unlockSound(); stepDone(); },
   more: () => session.timer?.add(30),
@@ -572,6 +627,10 @@ const ACTIONS = {
   walk: (el) => { commit({ log: [...state.log, { type: 'walk', date: today(), min: +el.dataset.min, symptoms: [] }] }); rerender(); },
   'walk-undo': () => { const i = state.log.findLastIndex((l) => l.type === 'walk' && l.date === today()); commit({ log: state.log.filter((_, j) => j !== i) }); rerender(); },
   show: (el) => go('move', { id: el.dataset.id, back: view, y: window.scrollY }),
+  need: (el) => { libNeed = el.dataset.id || null; libGroup = 'sets'; if (tab === 'cviky' && !view) rerender(); else { tab = 'cviky'; go(null); } showFilter(); },
+  set: (el) => go('set', { id: el.dataset.id, back: view, y: window.scrollY }),
+  'set-start': (el) => { const p = setPlan(SETS.find((s) => s.id === el.dataset.id)); if (!p.why) startSession(undefined, p); },
+  'set-resume': (el) => { const p = setPlan(SETS.find((s) => s.id === el.dataset.id)); if (!p.why) startSession(savedStep(p) ?? undefined, p); },
   lib: (el) => { libGroup = el.dataset.id; rerender(); showFilter(); },
   'weight-del': (el) => { commit({ weights: state.weights.filter((_, i) => i !== +el.dataset.i) }); rerender(); },
   export: async () => {
@@ -643,7 +702,19 @@ const FORMS = {
     commit({ gear: picked(form, 'gear') });
     if (tab === 'info') form.querySelector('[role=status]').textContent = 'Uloženo.'; else rerender();
   },
-  after: (form) => { logSession(picked(form, 'after')); tab = 'dnes'; go(null); },
+  after: (form) => {
+    const loads = { ...state.loads };
+    for (const id of usedLoads()) {
+      const v = String(new FormData(form).get(`load-${id}`)).trim().replace(',', '.');
+      if (v === '') continue;
+      if (!(Number(v) >= 0.5 && Number(v) <= 60)) { form.querySelector('.error').textContent = 'Napiš váhu v kilogramech od 0,5 do 60, nebo pole nech prázdné.'; return; }
+      loads[id] = Number(v);
+    }
+    commit({ loads });
+    logSession(picked(form, 'after'), new FormData(form).get('feel'));
+    tab = 'dnes';
+    go(null);
+  },
   weight: (form) => {
     const read = (n) => { const v = String(new FormData(form).get(n)).trim().replace(',', '.'); return v === '' ? null : Number(v); };
     const k = read('kg');

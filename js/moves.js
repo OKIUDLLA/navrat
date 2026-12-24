@@ -140,7 +140,7 @@ export const MORE = {
   },
   heelslide: {
     name: 'Posun paty',
-    group: 'core', min: 1, do: ['reps', 8], easier: 'brace', harder: 'kneelift',
+    group: 'core', min: 1, do: ['reps', 8], sides: true, easier: 'brace', harder: 'kneelift',
     steps: ['Lehni si, kolena pokrčená, břicho lehce zpevněné.', 'S výdechem suň jednu patu po zemi, dokud se noha nenatáhne.', 'S nádechem ji vrať a vyměň nohy.'],
     feel: 'V podbřišku, záda zůstávají v klidu.',
     avoid: 'Zvedají se bedra nebo se břicho vyklenuje do stříšky? Zkrať pohyb.',
@@ -151,7 +151,7 @@ export const MORE = {
   },
   kneelift: {
     name: 'Střídavé zvedání kolen vleže',
-    group: 'core', min: 2, do: ['reps', 8], easier: 'heelslide', harder: 'deadbug',
+    group: 'core', min: 2, do: ['reps', 8], sides: true, easier: 'heelslide', harder: 'deadbug',
     steps: ['Lehni si, kolena pokrčená, bedra v klidu.', 'S výdechem zvedni jednu nohu, až je koleno nad kyčlí.', 'Pomalu ji polož a vyměň nohy.'],
     feel: 'V podbřišku.',
     avoid: 'Nezvedej obě nohy najednou.',
@@ -241,8 +241,8 @@ export const MORE = {
   },
   bandwalk: {
     name: 'Chůze stranou s gumou',
-    group: 'legs', min: 2, do: ['reps', 10], gear: ['band'], easier: 'sidelegraise', swap: 'sidelegraise',
-    steps: ['Dej si gumu nad kolena a mírně pokrč nohy.', 'Udělej malý krok stranou, druhou nohu pomalu přisuň.', 'Deset kroků na jednu stranu, deset zpátky.'],
+    group: 'legs', min: 2, do: ['reps', 10], sides: true, gear: ['band'], easier: 'sidelegraise', swap: 'sidelegraise',
+    steps: ['Dej si gumu nad kolena a mírně pokrč nohy.', 'Udělej malý krok stranou, druhou nohu pomalu přisuň.', 'Potom stejně na druhou stranu.'],
     feel: 'Na bocích zadku.',
     avoid: 'Kolena nepadají k sobě. Tahá to v pánvi? Zkrať krok nebo přestaň.',
     poses: [
@@ -392,9 +392,9 @@ export const MORE = {
   mrow: {
     name: 'Přítah vsedě na stroji',
     group: 'machine', min: 3, do: ['reps', 10], gear: ['machine'], load: true, easier: 'row', swap: 'bentrow',
-    steps: ['Seď rovně, chodidla opřená, chyť madlo.', 'S výdechem přitáhni lokty podél těla a stáhni lopatky.', 'Pomalu vrať ruce dopředu.'],
+    steps: ['Dej kladku do výšky pasu, sedni si na lavici čelem k ní a chyť madlo.', 'S výdechem přitáhni lokty podél těla a stáhni lopatky.', 'Pomalu vrať ruce dopředu.'],
     feel: 'Mezi lopatkami a v zádech.',
-    avoid: 'Začni na nejlehčím závaží. Nezakláněj se.',
+    avoid: 'Začni na nejlehčím závaží a zkontroluj, že je pojistka zasunutá. Nezakláněj se.',
     poses: [
       { head: [58, 40], lines: [[[58, 55], [58, 82]], [[58, 82], [80, 82], [80, 106], [89, 107]], [[58, 58], [72, 65], [88, 61]]] },
       { head: [58, 40], lines: [[[58, 55], [58, 82]], [[58, 82], [80, 82], [80, 106], [89, 107]], [[58, 58], [53, 73], [68, 68]]] },
@@ -404,9 +404,9 @@ export const MORE = {
   mpull: {
     name: 'Stahování kladky k hrudníku',
     group: 'machine', min: 3, do: ['reps', 10], gear: ['machine'], load: true, easier: 'bandpull', swap: 'bandpull',
-    steps: ['Sedni si pod kladku a chyť tyč na šířku ramen.', 'S výdechem ji stáhni před sebe k hornímu hrudníku.', 'Pomalu ji pusť nahoru.'],
+    steps: ['Dej kladku nahoru, sedni si pod ni na lavici a chyť madla.', 'S výdechem je stáhni před sebe k hornímu hrudníku.', 'Pomalu je pusť nahoru.'],
     feel: 'Na zádech pod lopatkami.',
-    avoid: 'Začni na nejlehčím závaží. Tyč nikdy nestahuj za hlavu.',
+    avoid: 'Začni na nejlehčím závaží a zkontroluj, že je pojistka zasunutá. Nikdy nestahuj za hlavu.',
     poses: [
       { head: [58, 40], lines: [[[58, 55], [58, 82]], [[58, 82], [80, 82], [80, 106], [89, 107]], [[58, 58], [62, 43], [72, 30]]] },
       { head: [58, 40], lines: [[[58, 55], [58, 82]], [[58, 82], [80, 82], [80, 106], [89, 107]], [[58, 58], [69, 70], [74, 55]]] },
@@ -416,9 +416,9 @@ export const MORE = {
   mpress: {
     name: 'Tlak od prsou na stroji',
     group: 'machine', min: 3, do: ['reps', 10], gear: ['machine'], load: true, easier: 'wallpush', swap: 'floorpress',
-    steps: ['Opři se zády, madla jsou ve výšce hrudníku.', 'S výdechem je vytlač před sebe.', 'Pomalu zpátky, lokty kousek pod rameny.'],
+    steps: ['Opři se zády o lavici, madla ramen stroje jsou ve výšce hrudníku.', 'S výdechem je vytlač před sebe.', 'Pomalu zpátky, lokty kousek pod rameny.'],
     feel: 'Na hrudníku a vzadu na pažích.',
-    avoid: 'Začni na nejlehčím závaží. Lokty nahoře úplně nepropínej.',
+    avoid: 'Začni na nejlehčím závaží a zkontroluj, že je pojistka zasunutá. Lokty nahoře úplně nepropínej.',
     poses: [
       { head: [58, 40], lines: [[[58, 55], [58, 82]], [[58, 82], [80, 82], [80, 106], [89, 107]], [[58, 58], [61, 74], [72, 62]]] },
       { head: [58, 40], lines: [[[58, 55], [58, 82]], [[58, 82], [80, 82], [80, 106], [89, 107]], [[58, 58], [74, 62], [89, 58]]] },

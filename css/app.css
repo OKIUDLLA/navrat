@@ -101,6 +101,14 @@ progress::-moz-progress-bar { background: var(--gold); }
 .moves small { color: var(--soft); font-weight: 400; }
 .filter { display: flex; gap: .5rem; overflow-x: auto; margin: 0 -1.25rem; padding: .25rem 1.25rem .5rem; scrollbar-width: none; }
 .filter .chip { flex: none; }
+.sets { display: grid; margin-top: .5rem; }
+.sets button { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1rem; align-items: center; padding: .875rem 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-weight: 400; }
+.sets b, .sets small { display: block; }
+.sets small { margin-top: .125rem; color: var(--soft); }
+.large .sets button { grid-template-columns: minmax(0, 1fr); }
+.sets { grid-template-columns: minmax(0, 1fr); }
+.sets span { min-width: 0; overflow-wrap: anywhere; }
+.large .sets .figure { display: none; }
 .move .figure { max-height: 15rem; margin-bottom: 1rem; }
 
 .big { font-size: 3rem; font-weight: 750; margin-bottom: .25rem; }
@@ -112,6 +120,7 @@ progress::-moz-progress-bar { background: var(--gold); }
 .month .strength, .legend .strength { background: #2F7F8C; box-shadow: none; }
 .month .walk, .legend .walk { background: #8FC4A9; box-shadow: none; }
 .month .light, .legend .light { background: var(--line); box-shadow: none; }
+.month .mobility, .legend .mobility { background: #C9A7C7; box-shadow: none; }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .9375rem; }
 .legend i { display: inline-block; width: .875rem; height: .875rem; border-radius: .25rem; margin-right: .375rem; }
 .path { list-style: none; padding: 0; }

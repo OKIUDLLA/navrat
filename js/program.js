@@ -1,5 +1,7 @@
 // Fáze, dávkování plošiny a sestavení dnešního tréninku. Čistá logika.
 import { daysBetween, weeksSince } from './safety.js';
+import { EXERCISES } from './exercises.js';
+import { MAIN, build } from './workouts.js';
 
 export const HARD_MAX = { sets: 10, seconds: 60, pct: 60, perWeek: 3 };
 
@@ -25,12 +27,6 @@ const T = (ex, sec) => ({ ex, kind: 'time', sec });
 const R = (ex, reps, sets = 1) => ({ ex, kind: 'reps', reps, sets });
 
 export const LIGHT = [T('breath', 120), R('pelvic', 10), R('ankle', 15), T('walk', 600)];
-
-export const STRENGTH = {
-  1: [T('breath', 90), R('tilt', 10), R('bridge', 10, 2), R('sitstand', 8, 2), R('clam', 10, 2), R('wallpush', 8, 2), R('pelvic', 10)],
-  2: [T('breath', 60), R('bridge', 12, 2), T('wallsit', 20), R('row', 10, 2), R('birddog', 6, 2), R('wallpush', 10, 2), T('wallsit', 20), R('pelvic', 10)],
-  3: [T('breath', 60), R('sitstand', 12, 3), R('hinge', 10, 3), R('row', 12, 3), R('birddog', 8, 2), R('deadbug', 6, 2), R('wallpush', 12, 3), R('pelvic', 10)],
-};
 
 /** Procenta rozsahu na stupeň displeje. Zaokrouhluje vždy dolů, u stupnice 999 na celé desítky. */
 export function pctToLevel(pct, displayMax) {
@@ -115,15 +111,6 @@ export function plateSteps(d) {
   return steps;
 }
 
-export function strengthSteps(phase, short = false) {
-  const steps = [];
-  for (const s of STRENGTH[Math.min(3, Math.max(1, phase))]) {
-    const sets = short ? 1 : s.sets ?? 1;
-    for (let i = 1; i <= sets; i++) steps.push({ ...s, sets, set: i });
-  }
-  return steps;
-}
-
 /** Důvod, proč dnes ubrat: poslední trénink s potížemi, nebo pauza 14+ dní. */
 export function easeReason(log, todayIso) {
   const last = log.filter((l) => TRAINING.includes(l.type) && l.date <= todayIso).at(-1);
@@ -134,6 +121,16 @@ export function easeReason(log, todayIso) {
 
 const EASE = { symptoms: 'Dnes zkráceně, protože se po minulém cvičení objevily potíže.', gap: 'Po delší pauze dnes stačí kratší trénink.' };
 
+/** Proč dnes neposilovat; null = lze. S plošinou stačí posilování 2× týdně, bez ní 3×. */
+export function strengthRestReason(log, level, todayIso) {
+  const ago = new Set(log.filter((l) => l.type === 'strength').map((l) => daysBetween(l.date, todayIso)).filter((d) => d >= 0 && d < 7));
+  if (ago.has(0) || ago.has(1) || ago.size >= (level === 'plate' ? 2 : 3)) return 'Svaly po posilování potřebují volno. Dnes stačí procházka.';
+  return trainedToday(log, todayIso) ? 'Dnes už máš odcvičeno.' : null;
+}
+
+/** Pořadí hlavní sestavy (0 až 2) podle počtu dosavadních posilování. */
+export const variant = (log) => log.filter((l) => l.type === 'strength').length % 3;
+
 export function plan(state, level, tired, todayIso) {
   const reason = easeReason(state.log ?? [], todayIso);
   const short = tired || reason !== null;
@@ -141,36 +138,41 @@ export function plan(state, level, tired, todayIso) {
   const phase = Math.min(3, Math.max(1, state.phase || 1));
   if (level === 'stop' || level === 'rest') return { type: level, steps: [], why: null };
   if (level === 'light') return { type: 'light', steps: LIGHT, why: null };
-  const ago = new Set((state.log ?? []).filter((l) => l.type === 'strength').map((l) => daysBetween(l.date, todayIso)).filter((d) => d >= 0 && d < 7));
-  // S plošinou stačí posilování 2× týdně, bez ní 3×.
-  const cap = level === 'plate' ? 2 : 3;
-  const strengthFree = !ago.has(0) && !ago.has(1) && ago.size < cap;
+  const tiredMuscles = strengthRestReason(state.log ?? [], level, todayIso);
   let why = null;
   if (level === 'plate') {
     why = plateRestReason(state.log ?? [], todayIso);
     // Hlavní práci dělá posilování, proto se s plošinou střídá i při cvičení jen párkrát týdně.
     const last = (state.log ?? []).filter((l) => TRAINING.includes(l.type) && l.date <= todayIso).at(-1);
-    if (!why && last?.type === 'plate' && strengthFree) why = 'Minule byla plošina, dnes je na řadě posilování. To tě vrací do formy nejvíc.';
+    if (!why && last?.type === 'plate' && !tiredMuscles) why = 'Minule byla plošina, dnes je na řadě posilování. To tě vrací do formy nejvíc.';
     if (!why) {
       const d = dose(state, todayIso, { short });
       return { type: 'plate', dose: d, steps: plateSteps(d), ease, why: d.returning ? 'Po delší pauze začínáš o stupeň mírněji.' : null };
     }
   }
-  if (!strengthFree) {
-    return { type: 'walk', steps: [T('walk', 1200), R('pelvic', 10)], why: 'Svaly po posilování potřebují volno. Dnes stačí procházka.' };
+  if (tiredMuscles) {
+    return { type: 'walk', steps: [T('walk', 1200), R('pelvic', 10)], why: tiredMuscles };
   }
-  return { type: 'strength', steps: strengthSteps(phase, short), ease, why };
+  return { type: 'strength', steps: build(MAIN[phase][variant(state.log ?? [])], state, level, short), variant: variant(state.log ?? []), ease, why };
 }
 
 export const trainedToday = (log, todayIso) => log.some((l) => TRAINING.includes(l.type) && l.date === todayIso);
 
 /** Odhad délky v minutách; opakování počítá 4 s a 20 s na přechod, pánevní dno 10×(10+4) s a 10 rychlých stahů. */
 export function minutes(steps) {
-  const sec = steps.reduce((s, x) => s + (x.sec ?? (x.ex === 'pelvic' ? 160 : x.reps ? x.reps * 4 + 20 : 20)), 0);
+  const sec = steps.reduce((s, x) => s + (x.sec ?? (x.ex === 'pelvic' ? 160 : x.reps ? x.reps * 4 * (EXERCISES[x.ex].sides ? 2 : 1) + 20 : 20)), 0);
   return Math.max(1, Math.round(sec / 60));
 }
 
 const TRAINING = ['plate', 'strength'];
+
+export const FEEL = [['easy', 'Lehké'], ['ok', 'Akorát'], ['hard', 'Těžké']];
+
+/** Po dvou lehkých posilováních bez potíží nabídne přidat. Sama aplikace nic nezvyšuje. */
+export function canAdd(state) {
+  const last = (state.log ?? []).filter((l) => l.type === 'strength').slice(-2);
+  return last.length === 2 && !state.notice && !state.pelvic?.length && last.every((l) => l.feel === 'easy' && !trouble(l));
+}
 
 /** Splněné podmínky dalšího stupně. Postup vždy potvrzuje uživatelka. */
 export function advance(state, todayIso) {
