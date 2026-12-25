@@ -1,7 +1,7 @@
 // Fáze, dávkování plošiny a sestavení dnešního tréninku. Čistá logika.
 import { daysBetween, weeksSince } from './safety.js';
-import { EXERCISES } from './exercises.js';
-import { MAIN, build } from './workouts.js';
+import { EXERCISES, GEAR } from './exercises.js';
+import { MAIN, SETS, build } from './workouts.js';
 
 export const HARD_MAX = { sets: 10, seconds: 60, pct: 60, perWeek: 3 };
 
@@ -27,6 +27,7 @@ const T = (ex, sec) => ({ ex, kind: 'time', sec });
 const R = (ex, reps, sets = 1) => ({ ex, kind: 'reps', reps, sets });
 
 export const LIGHT = [T('breath', 120), R('pelvic', 10), R('ankle', 15), T('walk', 600)];
+const WALK = [T('walk', 1200), R('pelvic', 10)];
 
 /** Procenta rozsahu na stupeň displeje. Zaokrouhluje vždy dolů, u stupnice 999 na celé desítky. */
 export function pctToLevel(pct, displayMax) {
@@ -195,7 +196,7 @@ export function plan(state, level, tired, todayIso) {
     }
   }
   if (tiredMuscles) {
-    return { type: 'walk', steps: [T('walk', 1200), R('pelvic', 10)], why: tiredMuscles };
+    return { type: 'walk', steps: WALK, why: tiredMuscles };
   }
   return { type: 'strength', steps: build(MAIN[phase][variant(state.log ?? [])], { ...state, phase }, level, short), variant: variant(state.log ?? []), ease, why: [why, milder && 'Po dlouhé pauze začínáš o fázi mírněji, na tři posilování.'].filter(Boolean).join(' ') || null };
 }
@@ -212,6 +213,26 @@ export function minutes(steps) {
 }
 
 const TRAINING = ['plate', 'strength'];
+
+let doses = null;
+/** Největší zátěž (série × dávka), jakou program u cviku zadá v kterékoli fázi a s jakýmikoli pomůckami. Pro seznam ke kontrole. */
+export function maxDose(id) {
+  if (!doses) {
+    const kits = GEAR.reduce((all, g) => [...all, ...all.map((k) => [...k, g.id])], [[]]);
+    const steps = [...LIGHT, ...WALK];
+    for (const phase of [1, 2, 3]) for (const gear of kits) for (const pelvic of [[], ['leak']]) {
+      for (const list of [...MAIN[phase], ...SETS.map((x) => x.steps)]) steps.push(...build(list, { phase, gear, pelvic }, 'offplate'));
+    }
+    doses = {};
+    // Kola na plošině: kolikrát se cvik v jednom tréninku nejvýš opakuje.
+    for (const moves of Object.values(PLATE_MOVES)) for (const ex of moves) steps.push({ ex, sec: HARD_MAX.seconds, sets: moves.filter((m) => m === ex).length });
+    for (const { ex, sets = 1, sec, reps } of steps) {
+      const amount = sec ?? reps;
+      if (!doses[ex] || sets * amount > doses[ex].sets * doses[ex].amount) doses[ex] = { sets, amount };
+    }
+  }
+  return doses[id] ?? { sets: 1, amount: EXERCISES[id].do[1] };
+}
 
 export const FEEL = [['easy', 'Lehké'], ['ok', 'Akorát'], ['hard', 'Těžké']];
 
@@ -257,17 +278,18 @@ export const AFTER = [
 /** Potíže u dvou ze tří posledních tréninků vrací o fázi; ve fázi 1 pozastaví plošinu. */
 export function afterFeedback(state, todayIso) {
   const latest = (state.log ?? []).at(-1);
-  // Silnější krvácení znamená, že tělo ještě není zhojené: zpět do klidného režimu, dokud to sama nezmění.
-  if (latest?.symptoms?.includes('bleedmore')) return { ...state, healed: false, notice: 'bleeding' };
+  // Silnější krvácení znamená, že tělo ještě není zhojené: navíc klidný režim, dokud to sama nezmění.
+  const bleeding = [...(latest?.symptoms ?? []), ...(latest?.late ?? [])].includes('bleedmore');
+  const held = (s) => (bleeding ? { ...s, healed: false, notice: 'bleeding' } : s);
   // Zákaz po krvácení slabší upozornění nepřepíše. Zruší ho až projité otázky.
-  if (state.notice === 'bleeding' && !state.healed) return state;
-  if (latest && !TRAINING.includes(latest.type)) return { ...state, notice: trouble(latest) ? 'watch' : state.notice ?? null };
+  if (!bleeding && state.notice === 'bleeding' && !state.healed) return state;
+  if (latest && !TRAINING.includes(latest.type)) return held({ ...state, notice: trouble(latest) ? 'watch' : state.notice ?? null });
   const last = (state.log ?? []).filter((l) => TRAINING.includes(l.type) && l.date >= state.phaseStart).slice(-3);
   const bad = last.filter((l) => trouble(l)).length;
-  if (bad < 2) return { ...state, notice: latest && trouble(latest) ? 'watch' : null };
+  if (bad < 2) return held({ ...state, notice: latest && trouble(latest) ? 'watch' : null });
   const phase = phaseNow(state, todayIso);
-  if (phase > 1) return { ...state, phase: phase - 1, phaseStart: todayIso, notice: 'back' };
-  return { ...state, plateClearance: false, phaseStart: todayIso, notice: 'paused' };
+  if (phase > 1) return held({ ...state, phase: phase - 1, phaseStart: todayIso, notice: 'back' });
+  return held({ ...state, plateClearance: false, phaseStart: todayIso, notice: 'paused' });
 }
 
 const LATE = { pelvic: 'heavy', pain: 'pain', bleedmore: 'bleedmore' };
@@ -283,8 +305,8 @@ export function lateFeedback(state, answers, todayIso) {
   const late = Object.keys(LATE).filter((k) => answers.includes(k)).map((k) => LATE[k]);
   if (!late.length && !log[i].late?.length) return state;
   const next = { ...state, log: log.map((l, j) => (j === i ? { ...l, late } : l)) };
-  if (late.includes('bleedmore')) return { ...next, healed: false, notice: 'bleeding' };
-  if (log[i].symptoms?.length) return next; // potíže už se počítaly hned po cvičení
+  // Potíže zapsané hned po cvičení už se počítaly, přibýt může jen zákaz po krvácení.
+  if (log[i].symptoms?.length) return late.includes('bleedmore') ? { ...next, healed: false, notice: 'bleeding' } : next;
   // Hodnotí se jen tréninky; dnešní chůze zapsaná před odpovědí výsledek nemění.
   const seen = afterFeedback({ ...next, log: next.log.slice(0, i + 1) }, todayIso);
   return { ...seen, log: next.log };

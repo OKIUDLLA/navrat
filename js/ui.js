@@ -161,7 +161,7 @@ const LEVEL_TEXT = {
 const NOTICE = {
   watch: 'Po posledním cvičení se objevily potíže. Uber, a když se vrátí, ozvi se fyzioterapeutovi.',
   back: 'Potíže se opakovaly, proto se program vrátil o fázi zpět. Prober je s lékařem nebo fyzioterapeutem.',
-  bleeding: 'Po cvičení zesílilo krvácení, proto je teď jen klidný režim. Zavolej gynekologovi. Až to bude v pořádku, změň zdravotní odpovědi.',
+  bleeding: 'Po cvičení zesílilo krvácení, proto je teď jen klidný režim. Zavolej gynekologovi. Až to bude v pořádku, změň zdravotní odpovědi. Když se potíže opakovaly, program se vrátil o fázi zpět nebo pozastavil plošinu. Tu znovu povol, až ji schválí lékař nebo fyzioterapeut.',
   paused: 'Potíže se opakovaly, plošina je pozastavená. Znovu ji povolíš v nastavení, až ji schválí lékař nebo fyzioterapeut.',
 };
 const PLAN_TITLE = { plate: 'Plošina', strength: 'Posilování', walk: 'Procházka a pánevní dno', mobility: 'Uvolnění', light: 'Klidný režim' };
@@ -746,9 +746,22 @@ const screenInfo = () => `<div class="page"><h1>Rady</h1>
   <p class="small">Aplikace není zdravotnický prostředek. Při pochybnostech rozhoduje lékař nebo fyzioterapeut.</p></div>`;
 
 /** Podklad ke kontrole. Bez osobních údajů, jen cviky a dávky. */
-const physioList = () => [0, 1, 2, 3].map((n) => [P.PHASES[n].name, Object.values(EXERCISES).filter((e) => e.min === n).map((e) => `${e.name}: ${doseText(e)}${e.load ? ', se závažím' : ''}${e.plate ? ', na plošině' : ''}`)]);
+/** Nejvyšší dávka v programu, ať fyzioterapeut neposuzuje menší zátěž, než jaká opravdu přijde. */
+function topDose(id) {
+  const e = EXERCISES[id];
+  if (id === 'pelvic') return '10 dlouhých a 10 rychlých stahů, až třikrát denně';
+  const { sets, amount } = P.maxDose(id);
+  if (sets === 1) return doseText({ ...e, do: [e.do[0], amount] });
+  const min = Math.round(amount / 60);
+  const each = e.do[0] === 'reps' ? `${amount} opakováních` : amount < 60 ? `${amount} vteřinách` : min === 1 ? '1 minutě' : `${min} minutách`;
+  return `až ${e.plate ? plural(sets, 'kolo', 'kola', 'kol') : plural(sets, 'série', 'série', 'sérií')} po ${each}${e.sides ? ' na každou stranu' : ''}`;
+}
 
-const screenPhysio = () => `<div class="page"><h1>Cviky ke kontrole</h1><p>Aplikace pro návrat ke cvičení po porodu. Kolo na vibrační plošině trvá minutu, nejvýš 60 % rychlosti a třikrát týdně. Fáze Síla začíná nejdřív ${P.PHASE3_WEEKS} týdnů po porodu.</p>
+const PHYSIO_INTRO = `Aplikace pro návrat ke cvičení po porodu. Kolo na vibrační plošině trvá minutu, nejvýš 60 % rychlosti a třikrát týdně. Kol je nejvýš ${P.PHASES[1].sets} ve fázi Návrat, ${P.PHASES[2].sets} ve fázi Základ a ${P.PHASES[3].sets} ve fázi Síla. Fáze Síla začíná nejdřív ${P.PHASE3_WEEKS} týdnů po porodu.`;
+
+const physioList = () => [0, 1, 2, 3].map((n) => [P.PHASES[n].name, Object.entries(EXERCISES).filter(([, e]) => e.min === n).map(([id, e]) => `${e.name}: ${topDose(id)}${e.load ? ', se závažím' : ''}${e.plate ? ', na plošině' : ''}`)]);
+
+const screenPhysio = () => `<div class="page"><h1>Cviky ke kontrole</h1><p>${PHYSIO_INTRO}</p>
   <button class="main" data-act="physio-send">Poslat seznam</button>
   ${physioList().map(([t, l]) => `<section><h2>${t}</h2><ul>${l.map((x) => `<li>${x}</li>`).join('')}</ul></section>`).join('')}
   <button class="quiet" data-act="close">Zpět</button></div>`;
@@ -953,7 +966,7 @@ const ACTIONS = {
     if (saved) saved.textContent = savedOn(); else rerender();
   },
   physio: () => go('physio', { back: view, y: window.scrollY }),
-  'physio-send': () => deliver(`Cviky ke kontrole, aplikace Návrat\n\n${physioList().map(([t, l]) => `${t}\n${l.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}\n`, 'cviky-ke-kontrole.txt', 'text/plain'),
+  'physio-send': () => deliver(`Cviky ke kontrole, aplikace Návrat\n\n${PHYSIO_INTRO}\n\n${physioList().map(([t, l]) => `${t}\n${l.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}\n`, 'cviky-ke-kontrole.txt', 'text/plain'),
   'import-ok': () => {
     // Záloha neví, co se stalo po ní: varovné příznaky zůstanou a na zdraví se aplikace znovu zeptá.
     const { next } = view;
@@ -989,6 +1002,7 @@ root.addEventListener('input', (e) => {
   dirty = true;
   // Nově přidanou potíž musí lékař znát taky, dřívější svolení se na ni nevztahuje.
   if (e.target.name === 'doctorFirst' && e.target.checked) e.target.form.elements.doctorOk.checked = false;
+  if (e.target.name === 'plateNo' && e.target.checked) e.target.form.elements.plateAsk.checked = false;
   keep(e.target.closest('form'));
   if (e.target.dataset.act === 'advice') { advice = e.target.value; filterAdvice(); }
 });
