@@ -245,7 +245,7 @@ export const MORE = {
   bandwalk: {
     name: 'Chůze stranou s gumou',
     group: 'legs', min: 2, do: ['reps', 10], sides: true, gear: ['band'], easier: 'sidelegraise', swap: 'sidelegraise',
-    steps: ['Dej si gumu nad kolena a mírně pokrč nohy.', 'Udělej malý krok stranou, druhou nohu pomalu přisuň.', 'Potom stejně na druhou stranu.'],
+    steps: ['Dej si gumu ve tvaru smyčky nad kolena, plochou svaž, a mírně pokrč nohy. Máš jen expandér s držadly? Udělej místo toho unožování na boku.', 'Udělej malý krok stranou, druhou nohu pomalu přisuň.', 'Potom stejně na druhou stranu.'],
     feel: 'Na bocích zadku.',
     avoid: 'Kolena nepadají k sobě. Tahá to v pánvi? Zkrať krok nebo přestaň.',
     poses: [

@@ -22,7 +22,7 @@ const fmt = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0'
 const czDate = (iso) => S.toDate(iso).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
 const plural = (n, one, few, many) => `${n} ${n === 1 ? one : n >= 2 && n <= 4 ? few : many}`;
 const mins = (n) => plural(n, 'minuta', 'minuty', 'minut');
-const kg = (n) => n.toLocaleString('cs-CZ', { maximumFractionDigits: 1 });
+const kg = (n, digits = 1) => n.toLocaleString('cs-CZ', { maximumFractionDigits: digits });
 
 function commit(patch) {
   state = { ...state, ...patch };
@@ -145,7 +145,10 @@ function openSetup() {
 /** Úprava se uloží až celá. Co proti původním odpovědím zpřísňuje, platí hned; odškrtnutý omyl se zase zruší. */
 function tighten() {
   const { from, draft } = view;
-  commit({ phase: from.phase, phaseStart: from.phaseStart, ...S.stricter(from, draft), ...P.newBirth(from, draft.birthDate), undo: null });
+  const next = S.stricter(from, draft.birthDate > today() ? { ...draft, birthDate: from.birthDate } : draft);
+  const changed = JSON.stringify(next) !== JSON.stringify(S.stricter(from, from));
+  // Novější porod hned přepne na hojení. Fázi smaže až potvrzení, překlep v datu by ji jinak vzal natrvalo.
+  commit({ ...next, checked: next.birthDate === from.birthDate ? from.checked : null, undo: changed ? null : from.undo });
 }
 
 /* ---------- Dnes ---------- */
@@ -197,7 +200,7 @@ function screenToday() {
     ${state.notice ? `<p class="note">${NOTICE[state.notice]}</p>` : ''}
     ${missing}
     ${S.recheckDue(state, t) ? recheckCard() : daily ? planCard(ev, daily) : dailyForm()}
-    ${advanceCard(ev)}
+    ${advanceCard()}
     ${gearCard(ev)}
     <section class="tip"><h2>Tip na dnes</h2><p>${tipOf(t, phase, ev.level === 'plate')}</p></section>
     ${needs()}
@@ -258,7 +261,7 @@ function planCard(ev, answers) {
     <p class="facts">${mins(P.minutes(p.steps))}${p.dose ? `, z toho na plošině ${p.dose.sets}× 1 minuta na stupeň ${p.dose.level} z ${state.displayMax}` : p.variant === undefined ? '' : `, sestava ${'ABC'[p.variant]} ze tří`}</p>
     ${answers.includes('bleedmore') && state.notice !== 'bleeding' ? '<p class="note">Zesílené krvácení po cvičení prober s gynekologem. Dokud nepřejde, necvič naplno.</p>' : ''}
     ${p.ease ? `<p>${p.ease}</p>` : ''}${p.why ? `<p>${p.why}</p>` : ''}
-    ${p.type === 'strength' && !p.ease && P.canAdd(state) ? '<p>Poslední dvě posilování byla lehká. Jestli chceš, přidej dvě opakování nebo o kousek těžší činku.</p>' : ''}
+    ${p.type === 'strength' && !p.ease && P.canAdd(state, today()) ? '<p>Poslední dvě posilování byla lehká. Jestli chceš, přidej dvě opakování nebo o kousek těžší činku.</p>' : ''}
     <p class="small">${names.join(', ')}</p>
     ${done ? '<p class="done">Dnes hotovo. Další kolo už není potřeba.</p>' : ''}
     ${resume ? `<button class="main" data-act="resume-saved">Pokračovat od kroku ${resume.i + 1} z ${p.steps.length}</button>` : ''}
@@ -275,8 +278,11 @@ const needs = () => `<section><h2>Co dnes potřebuješ?</h2><p>Krátké sestavy 
 
 const freshNote = () => P.freshMilestones(state, today()).slice(-1).map((m) => `<p class="done medal">Nový milník: ${m}</p>`).join('');
 
-function advanceCard(ev) {
-  if (ev.level === 'light' || !P.advance(state, today()).ready) return '';
+/** Těžší fáze až po potvrzených zdravotních odpovědích a dnešní odpovědi, a ne v den potíží. */
+const canAdvance = () => !S.recheckDue(state, today()) && state.daily?.date === today() && !['light', 'rest', 'stop'].includes(levelNow()) && P.advance(state, today()).ready;
+
+function advanceCard() {
+  if (!canAdvance()) return '';
   const next = P.PHASES[state.phase + 1];
   return `<section class="card next"><h2>Máš splněno na fázi ${next.name}</h2><p>${next.aim} Nemusíš spěchat, zůstat můžeš, jak dlouho chceš.</p>
     <button class="main" data-act="advance">Přejít na fázi ${next.name}</button></section>`;
@@ -335,7 +341,7 @@ function startSession(from = { i: 0, ms: 0 }, p = currentPlan()) {
   forget('after');
   unlockSound();
   keepAwake(true);
-  session = { type: p.type, day: today(), pct: p.dose?.pct, max: p.dose && state.displayMax, done: 0, steps: p.steps, i: from.i, timer: null, stamp: Date.now() - from.ms, plateDone: 0, est: P.minutes(p.steps) };
+  session = { type: p.type, day: today(), pct: p.dose?.pct, max: p.dose && state.displayMax, done: 0, steps: p.steps, i: from.i, timer: null, skipped: 0, stamp: Date.now() - from.ms, plateDone: 0, est: P.minutes(p.steps) };
   view = { name: 'session' };
   enterStep();
 }
@@ -429,7 +435,7 @@ function announce(s) {
 /** Dokončený krok se započítá i do denních návyků; přeskočený ne. */
 function stepDone() {
   const s = session.steps[session.i];
-  const t = today();
+  const t = session.day; // celé cvičení patří do jednoho dne, i když skončí po půlnoci
   if (s.kind === 'plate') {
     session.done += 1;
     const entry = { ...session.entry, done: session.done };
@@ -447,13 +453,15 @@ function nextStep() {
 }
 
 function finishSession() {
-  session.timer?.stop();
+  session.timer?.pause();
+  const left = (session.skipped + (session.timer?.left ?? 0)) / 60000;
   keepAwake(false);
   const elapsed = Math.round((Date.now() - session.stamp) / 60000);
-  session.min = Math.max(1, Math.min(elapsed, session.est));
+  // Nejvýš tolik, kolik trvají kroky, na které došlo, bez přeskočeného zbytku odpočtu. Přerušení se za cvičení nepočítá.
+  session.min = Math.max(1, Math.min(elapsed, session.est, Math.round(P.minutes(session.steps.slice(0, session.i + 1)) - left)));
   // Zapíše se hned, aby trénink nezmizel, když aplikaci zavře dřív, než odpoví. Plošina už zapsaná je.
   if (session.type !== 'plate' && !session.entry) {
-    session.entry = { type: session.type, date: today(), min: session.min, symptoms: [], open: true };
+    session.entry = { type: session.type, date: session.day, min: session.min, symptoms: [], open: true };
     commit({ log: [...state.log, session.entry] });
     keepPlace(0);
   }
@@ -462,7 +470,7 @@ function finishSession() {
 }
 
 /** Série a naposledy použitá váha. */
-const series = (s) => [...(s.sets > 1 ? [`série ${s.set} z ${s.sets}`] : []), ...(state.loads[s.ex] ? [`naposledy ${kg(state.loads[s.ex])} kg`] : [])];
+const series = (s) => [...(s.sets > 1 ? [`série ${s.set} z ${s.sets}`] : []), ...(state.loads[s.ex] ? [`naposledy ${kg(state.loads[s.ex], 2)} kg`] : [])];
 
 function screenSession() {
   const s = session.steps[session.i];
@@ -539,7 +547,7 @@ const screenAfter = (intro = '', type = session?.type) => `<form class="page" da
   <p>Mírně namožené svaly na nohou nebo zadku jsou běžné, ty nezaškrtávej. Bolest kloubů, zad, pánve, břicha nebo jizvy ano.</p>${checks(P.AFTER, [], 'after')}
   ${type === 'strength' ? `<h2 id="feel">Jaké to bylo?</h2><div class="checks" role="radiogroup" aria-labelledby="feel">${P.FEEL.map(([v, l]) => `
     <label class="check"><input type="radio" name="feel" value="${v}"><span>${l}</span></label>`).join('')}</div>` : ''}
-  ${usedLoads().map((id) => `<label class="field">${EXERCISES[id].name}, váha v kg<input name="load-${id}" type="text" inputmode="decimal" autocomplete="off" value="${state.loads[id] ? kg(state.loads[id]) : ''}"></label>`).join('')}
+  ${usedLoads().map((id) => `<label class="field">${EXERCISES[id].name}, váha v kg<input name="load-${id}" type="text" inputmode="decimal" autocomplete="off" value="${state.loads[id] ? kg(state.loads[id], 2) : ''}"></label>`).join('')}
   <p class="error" role="alert"></p>
   <button class="main">Uložit</button><button type="button" class="quiet alarm" data-act="red">Mám varovný příznak</button></form>`;
 
@@ -551,11 +559,11 @@ function logSession(symptoms, feel = null) {
     if (open) session = { type: open.type, pct: open.pct, max: open.max, done: open.done, min: open.min, plateDone: 1, entry: open };
     else return;
   }
-  const { type, min, plateDone, pct, max, done, entry: early } = session;
+  const { type, day, min, plateDone, pct, max, done, entry: early } = session;
   if (type !== 'plate' && session.steps) keepPlace(0);
   session = null;
   if (type === 'plate' && !plateDone && !symptoms.length) return;
-  const entry = { type, date: early?.date ?? today(), min: min ?? 1, symptoms, ...(pct && { pct, max }), ...(type === 'plate' && done !== undefined && { done }), ...(feel && { feel }) };
+  const entry = { type, date: early?.date ?? day, min: min ?? 1, symptoms, ...(pct && { pct, max }), ...(type === 'plate' && done !== undefined && { done }), ...(feel && { feel }) };
   // Klidné cvičení bez potíží nic nehodnotí, ranní odpověď jde po něm pořád opravit.
   const undo = ['light', 'mobility'].includes(type) && !symptoms.length ? state.undo : null;
   const next = { ...state, undo, log: [...state.log.filter((l) => l !== early), entry] };
@@ -581,8 +589,10 @@ function setPlan(set) {
   const level = levelNow();
   const d = S.dailyLevel(S.evaluate(state, today()).level, state.daily?.date === today() ? state.daily.answers : []);
   const asked = state.daily?.date === today();
-  const steps = build(set.steps, set.type === 'strength' ? { ...state, phase: P.strengthPhase(state, today()) } : state, level, set.type === 'strength' && (d.short || P.easeReason(state.log, today()) !== null));
-  const why = (S.recheckDue(state, today()) ? 'Nejdřív na obrazovce Dnes potvrď zdravotní odpovědi.' : null) ?? setReason(set, set.type === 'strength' ? { ...state, phase: P.strengthPhase(state, today()) } : state, level, P.strengthRestReason(state.log, level, today())) ?? (asked ? null : 'Nejdřív na obrazovce Dnes odpověz, jak ti je.');
+  const eased = set.type === 'strength' ? { ...state, phase: P.strengthPhase(state, today()) } : state;
+  const milder = blockReason(set.key, eased, level) && !blockReason(set.key, { ...state, phase: P.phaseNow(state, today()) }, level);
+  const steps = build(set.steps, eased, level, set.type === 'strength' && (d.short || P.easeReason(state.log, today()) !== null));
+  const why = (S.recheckDue(state, today()) ? 'Nejdřív na obrazovce Dnes potvrď zdravotní odpovědi.' : null) ?? (milder ? 'Po dlouhé pauze nejdřív tři mírnější posilování.' : null) ?? setReason(set, eased, level, P.strengthRestReason(state.log, level, today())) ?? (asked ? null : 'Nejdřív na obrazovce Dnes odpověz, jak ti je.');
   return { type: set.type, steps, why, later: why !== null && asked };
 }
 
@@ -681,7 +691,7 @@ function screenProgress() {
     <section><h2>Cesta programem</h2><ol class="path">${[0, 1, 2, 3].map((n) => { const cur = light ? 0 : state.phase; return `<li class="${n < cur ? 'past' : n === cur ? 'now' : ''}" ${n === cur ? 'aria-current="step"' : ''}><b>${P.PHASES[n].name}</b><span>${P.PHASES[n].aim}</span></li>`; }).join('')}</ol>
       ${!light && adv.needs.length ? `<p>Do další fáze: ${adv.needs.join(', ')}.</p>` : ''}</section>
     <section><h2>Váha a pas</h2><p>Nepovinné. Stačí jednou týdně, ráno.</p>${weightChart(state.weights)}
-      ${trend !== null && trend < -0.5 ? `<p class="note">Ubýváš asi ${kg(-trend)} kg za týden${S.weeksSince(state.birthDate, t) < 6
+      ${trend !== null && Math.round(-trend * 10) > 5 ? `<p class="note">Ubýváš asi ${kg(-trend)} kg za týden${S.weeksSince(state.birthDate, t) < 6
     ? '. V prvních týdnech po porodu to bývá běžné, odchází hlavně voda. Jez pravidelně, a když nemáš chuť k jídlu nebo jsi slabá, řekni to lékaři.'
     : ', a to je rychle. Přidej na jídle, hlavně když kojíš, a řekni o tom lékaři.'}</p>` : ''}
       <form data-form="weight" class="weight"><label class="field">Váha v kg<input name="kg" type="text" inputmode="decimal" autocomplete="off" required></label>
@@ -868,6 +878,13 @@ function answered() {
 }
 
 /** Odejde ze cvičení bez zápisu; uložený krok zůstane na později. */
+/** Trénink rozdělaný včera se dnes nedokončuje, jinak by obešel volný den i dnešní otázku. */
+function endYesterday() {
+  if (!['plate', 'strength'].includes(session?.type) || session.day === today()) return false;
+  if (session.type === 'plate' ? session.plateDone : session.i) finishSession(); else leaveSession();
+  return true;
+}
+
 function leaveSession() {
   session.timer?.stop();
   keepAwake(false);
@@ -890,16 +907,16 @@ const ACTIONS = {
   one: (el) => go('one', { step: +el.dataset.step }),
   'setup-back': () => { keepDraft(); if (state.ready) tighten(); if (view.step > firstStep()) { view.step -= 1; render(); focusTitle(); } else go(null); },
   red: () => { togglePause(true); go('red', { back: view }); },
-  close: () => { const { back: b, y } = view; go(b?.name ?? null, { ...b, paused: true }, 'back'); if (y) window.scrollTo(0, y); },
+  close: () => { const { back: b, y } = view; if (['session', 'end'].includes(b?.name) && endYesterday()) return; go(b?.name ?? null, { ...b, paused: true }, 'back'); if (y) window.scrollTo(0, y); },
   demo: (el) => {
     demoOn = el.dataset.on !== 'true';
     runDemo(true);
   },
-  same: () => { commit({ checked: today() }); render(); focusTitle(); },
+  same: () => { commit({ ...P.newBirth(state, state.birthDate), checked: today() }); render(); focusTitle(); },
   recheck: () => { drafts.daily = (state.daily?.answers ?? []).map((a) => ['daily', a]); commit({ daily: null }); render(); focusTitle(); },
   start: () => { if (answered()) startSession(); },
   'resume-saved': () => { if (!answered()) return; const p = currentPlan(); startSession(savedStep(p) ?? undefined, p); },
-  next: () => { unlockSound(); nextStep(); },
+  next: () => { unlockSound(); session.skipped += session.timer?.left ?? 0; nextStep(); },
   work: () => { unlockSound(); work(); },
   done: () => { unlockSound(); stepDone(); },
   more: () => {
@@ -911,10 +928,10 @@ const ACTIONS = {
   'sound-test': () => { unlockSound(); signal('work', true); },
   pause: () => { unlockSound(); togglePause(); },
   end: () => { togglePause(true); go('end'); },
-  resume: () => { unlockSound(); view = { name: 'session' }; render(); focusTitle(); session.timer?.start(); keepAwake(true); },
+  resume: () => { if (endYesterday()) return; unlockSound(); view = { name: 'session' }; render(); focusTitle(); session.timer?.start(); keepAwake(true); },
   'end-ok': finishSession,
   leave: leaveSession,
-  advance: () => { if (P.advance(state, today()).ready) { commit({ undo: null, phase: state.phase + 1, best: Math.max(state.best, state.phase + 1), phaseStart: today() }); render(); focusTitle(); } },
+  advance: () => { if (canAdvance()) { commit({ undo: null, phase: state.phase + 1, best: Math.max(state.best, state.phase + 1), phaseStart: today() }); render(); focusTitle(); } },
   pelvic: () => { const t = today(); commit({ pelvicDone: { ...state.pelvicDone, [t]: Math.min(3, (state.pelvicDone[t] ?? 0) + 1) } }); rerender(); },
   'pelvic-undo': () => { const p = { ...state.pelvicDone }; const t = today(); if (p[t] > 1) p[t] -= 1; else delete p[t]; commit({ pelvicDone: p }); rerender(); },
   walk: (el) => { commit({ log: [...state.log, { type: 'walk', date: today(), min: +el.dataset.min, symptoms: [] }] }); rerender(); },
@@ -925,7 +942,8 @@ const ACTIONS = {
   'set-start': (el) => { const p = setPlan(SETS.find((s) => s.id === el.dataset.id)); if (!p.why) startSession(undefined, p); },
   'set-resume': (el) => { const p = setPlan(SETS.find((s) => s.id === el.dataset.id)); if (!p.why) startSession(savedStep(p) ?? undefined, p); },
   lib: (el) => { libGroup = el.dataset.id; rerender(); showFilter(); },
-  'weight-del': (el) => { commit({ weights: state.weights.filter((_, i) => i !== +el.dataset.i) }); rerender(); },
+  // Pod prst se posune další řádek, druhé rychlé klepnutí by smazalo i ten.
+  'weight-del': (el) => { commit({ weights: state.weights.filter((_, i) => i !== +el.dataset.i) }); rerender(); scene += 1; },
   export: async () => {
     const text = JSON.stringify({ ...state, lastBackup: today() }, null, 2);
     if (!await deliver(text, `navrat-zaloha-${today()}.json`, 'application/json')) return;
@@ -1012,7 +1030,8 @@ const FORMS = {
   one: (form) => {
     const a = STEPS[view.step].read(new FormData(form));
     const solved = state.notice === 'paused' && a.plateClearance;
-    commit({ ...a, undo: null, ...(solved && { notice: null }) });
+    // Rychlost displeje s ranní odpovědí nesouvisí, její oprava má jít dál.
+    commit({ ...a, ...(view.step === CONSENT && { undo: null }), ...(solved && { notice: null }) });
     go(null);
   },
   daily: (form) => { const a = picked(form, 'daily'); commit(P.answerDay(state, a, today())); render(); focusTitle(); },
@@ -1055,7 +1074,9 @@ const FORMS = {
     const waist = read('waist');
     const bad = !(k >= 30 && k <= 250) ? 'Napiš váhu v kilogramech, třeba 68,5.' : waist !== null && !(waist >= 40 && waist <= 200) ? 'Napiš obvod pasu v centimetrech, třeba 82.' : '';
     if (bad) { form.querySelector('.error').textContent = bad; return; }
-    commit({ weights: [...state.weights.filter((w) => w.date !== today()), { date: today(), kg: k, waist }] });
+    // Oprava váhy nechá už zapsaný pas.
+    const old = state.weights.find((w) => w.date === today());
+    commit({ weights: [...state.weights.filter((w) => w !== old), { date: today(), kg: k, waist: waist ?? old?.waist ?? null }] });
     rerender();
   },
 };
@@ -1077,9 +1098,8 @@ document.addEventListener('visibilitychange', () => {
     followTextSize();
     runDemo();
     updates?.update().catch(() => {});
-    // Plošina rozdělaná včera se dnes nedokončuje, jinak by obešla volný den i dnešní otázku.
-    if (session?.type === 'plate' && session.day !== today() && ['session', 'end'].includes(view?.name)) { if (session.plateDone) finishSession(); else leaveSession(); }
-    else if (view?.name === 'session') keepAwake(true);
+    if (['session', 'end'].includes(view?.name) && endYesterday()) return;
+    if (view?.name === 'session') keepAwake(true);
     // Jen po změně dne. Jinak by zmizely zaškrtnuté odpovědi i rozečtený článek.
     else if (!view && drawnOn !== today()) render();
   }

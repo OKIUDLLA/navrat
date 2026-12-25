@@ -70,7 +70,7 @@ function sinceGap(dates, log, todayIso) {
 const sinceBirth = (state) => (state.log ?? []).filter((l) => !state.birthDate || l.date >= state.birthDate);
 
 /** Uložená fáze, ale plná Síla nikdy dřív než 16 týdnů po porodu, ani po opravě data. */
-function phaseNow(state, todayIso) {
+export function phaseNow(state, todayIso) {
   const w = state.birthDate ? weeksSince(state.birthDate, todayIso) : null;
   return Math.min(w !== null && w < PHASE3_WEEKS ? 2 : 3, Math.max(1, state.phase || 1));
 }
@@ -197,7 +197,7 @@ export function plan(state, level, tired, todayIso) {
   if (tiredMuscles) {
     return { type: 'walk', steps: [T('walk', 1200), R('pelvic', 10)], why: tiredMuscles };
   }
-  return { type: 'strength', steps: build(MAIN[phase][variant(state.log ?? [])], { ...state, phase }, level, short), variant: variant(state.log ?? []), ease, why: why ?? (milder ? 'Po dlouhé pauze začínáš o fázi mírněji, na tři posilování.' : null) };
+  return { type: 'strength', steps: build(MAIN[phase][variant(state.log ?? [])], { ...state, phase }, level, short), variant: variant(state.log ?? []), ease, why: [why, milder && 'Po dlouhé pauze začínáš o fázi mírněji, na tři posilování.'].filter(Boolean).join(' ') || null };
 }
 
 export const trainedToday = (log, todayIso) => log.some((l) => TRAINING.includes(l.type) && l.date === todayIso);
@@ -215,10 +215,11 @@ const TRAINING = ['plate', 'strength'];
 
 export const FEEL = [['easy', 'Lehké'], ['ok', 'Akorát'], ['hard', 'Těžké']];
 
-/** Po dvou lehkých posilováních bez potíží nabídne přidat. Sama aplikace nic nezvyšuje. */
-export function canAdd(state) {
-  const last = (state.log ?? []).filter((l) => l.type === 'strength').slice(-2);
-  return last.length === 2 && !state.notice && !state.pelvic?.length && last.every((l) => l.feel === 'easy' && !trouble(l));
+/** Po dvou lehkých posilováních v téhle fázi a bez potíží nabídne přidat, ne při zmírnění po pauze. Sama aplikace nic nezvyšuje. */
+export function canAdd(state, todayIso) {
+  if (strengthPhase(state, todayIso) < phaseNow(state, todayIso)) return false;
+  const last = (state.log ?? []).filter((l) => l.type === 'strength' && (!state.phaseStart || l.date > state.phaseStart)).slice(-2);
+  return last.length === 2 && daysBetween(last[0].date, last[1].date) < GAP_DAYS && !state.notice && !state.pelvic?.length && last.every((l) => l.feel === 'easy' && !trouble(l));
 }
 
 /** Splněné podmínky dalšího stupně. Postup vždy potvrzuje uživatelka. */
@@ -236,6 +237,7 @@ export function advance(state, todayIso) {
   const sick = log.some((l) => trouble(l) && daysBetween(l.date, todayIso) < 7);
   if (sick) needs.push('týden bez potíží po cvičení');
   if (strengthPhase(state, todayIso) < phaseNow(state, todayIso)) needs.push('tři posilování po dlouhé pauze');
+  else if (easeReason(log, todayIso) === 'gap') needs.push('jeden trénink po delší pauze');
   if (phase === 2) {
     const w = weeksSince(state.birthDate, todayIso);
     if (w === null || w < PHASE3_WEEKS) needs.push(`alespoň ${PHASE3_WEEKS} týdnů od porodu`);

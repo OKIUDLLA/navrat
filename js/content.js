@@ -29,7 +29,7 @@ export const ARTICLES = [
       <li>Kolena vždy pokrčená, nohy blízko u sebe. Široký postoj znamená silnější kmit.</li>
       <li>Pevná opěrka na dosah ruky. Pevné boty nebo bosky, ne ponožky.</li>
       <li>Nikdy s miminkem v náručí ani v nosítku. Děti a zvířata mimo dosah.</li>
-      <li>Ne hned po jídle a pití. Výrobce ji nedoporučuje ani při menstruaci.</li>
+      <li>Ne hned po jídle a pití. Menstruace je podle výrobce taky důvod pro den bez plošiny.</li>
       <li>Vynech programy P7 až P9, kliky na desce, sezení na desce a stoj na jedné noze.</li>
       <li>Po cvičení ji vypni a odpoj ze zásuvky.</li>
     </ul>
@@ -156,7 +156,7 @@ export const ARTICLES = [
     <p>Jsi vegetariánka, veganka nebo něco vynecháváš? Prober s lékařem vitamin B12, železo a jód.</p>
     ${from(DIET)}`],
   ['food', 'Kofein, alkohol a vitamin D', `
-    <p><b>Kofein:</b> nejvýš 200 mg denně. Hrnek kávy má asi 90 mg, čaj 55 mg, energetický nápoj 80 mg ve čtvrtlitrové plechovce, v půllitrové asi dvojnásobek.</p>
+    <p><b>Kofein:</b> nejvýš 200 mg denně. Káva má v jednom hrnku asi 90 mg, čaj 55 mg, energetický nápoj 80 mg ve čtvrtlitrové plechovce, v půllitrové asi dvojnásobek.</p>
     <p><b>Alkohol:</b> nejbezpečnější je žádný. Po výjimečné skleničce počkej s kojením aspoň 2 hodiny a nikdy nespi s miminkem v jedné posteli.</p>
     <p><b>Vitamin D:</b> v Británii doporučují 10 mikrogramů denně na podzim a v zimě. O doplňcích pro sebe i miminko se poraď s lékařem.</p>
     ${from(DIET, web(`${NHS}breastfeeding-and-bottle-feeding/breastfeeding-and-lifestyle/alcohol/`, 'NHS: alkohol při kojení'))}`],
