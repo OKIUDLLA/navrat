@@ -72,7 +72,7 @@ const STEPS = [
     body: (d) => `<p>Zaškrtni jen to, co opravdu platí.</p><div class="checks">
       <label class="check"><input type="checkbox" name="healed" ${d.healed ? 'checked' : ''}><span>Ránu mám zhojenou, nebo jsem žádnou neměla, a krvácení po námaze nesílí</span></label>
       <label class="check"><input type="checkbox" name="clearance" ${d.clearance ? 'checked' : ''}><span>Lékař nebo fyzioterapeut souhlasí, že můžu cvičit</span></label>
-      <label class="check"><input type="checkbox" name="plateClearance" ${d.plateClearance ? 'checked' : ''}><span>Ví i o vibrační plošině a souhlasí s ní</span></label></div>`,
+      <label class="check"><input type="checkbox" name="plateClearance" ${d.plateClearance ? 'checked' : ''}><span>Ví i o vibrační plošině a souhlasí s ní (po pozastavení jen s novým souhlasem)</span></label></div>`,
     read: (f) => ({ healed: f.has('healed'), clearance: f.has('clearance'), plateClearance: f.has('plateClearance') }),
   },
   {
@@ -162,7 +162,7 @@ const NOTICE = {
   watch: 'Po posledním cvičení se objevily potíže. Uber, a když se vrátí, ozvi se fyzioterapeutovi.',
   back: 'Potíže se opakovaly, proto se program vrátil o fázi zpět. Prober je s lékařem nebo fyzioterapeutem.',
   bleeding: 'Po cvičení zesílilo krvácení, proto je teď jen klidný režim. Zavolej gynekologovi. Až to bude v pořádku, změň zdravotní odpovědi. Když se potíže opakovaly, program se vrátil o fázi zpět nebo pozastavil plošinu. Tu znovu povol, až ji schválí lékař nebo fyzioterapeut.',
-  paused: 'Potíže se opakovaly, plošina je pozastavená. Znovu ji povolíš v nastavení, až ji schválí lékař nebo fyzioterapeut.',
+  paused: 'Potíže se opakovaly. Prober je s lékařem nebo fyzioterapeutem. Plošina zůstává vypnutá, dokud ji po těchto potížích neschválí.',
 };
 const PLAN_TITLE = { plate: 'Plošina', strength: 'Posilování', walk: 'Procházka a pánevní dno', mobility: 'Uvolnění', light: 'Klidný režim' };
 
@@ -197,7 +197,7 @@ function screenToday() {
   const off = ev.level === 'plate' && daily && S.dailyLevel(ev.level, daily).level !== 'plate';
   const [levelTitle, levelText] = off ? ['Dnes bez plošiny', 'Podle toho, jak ti dnes je, plošinu vynech. Jinak ji máš povolenou.'] : LEVEL_TEXT[ev.level];
   return `<div class="page">${head}
-    ${state.notice ? `<p class="note">${NOTICE[state.notice]}</p>` : ''}
+    ${state.notice ? `<p class="note">${NOTICE[state.notice]}${state.notice === 'paused' && state.phase === 1 ? ' Čtyři týdny ve fázi Návrat se počítají znovu.' : ''}</p>` : ''}
     ${missing}
     ${S.recheckDue(state, t) ? recheckCard() : daily ? planCard(ev, daily) : dailyForm()}
     ${advanceCard()}
@@ -261,7 +261,7 @@ function planCard(ev, answers) {
     <p class="facts">${mins(P.minutes(p.steps))}${p.dose ? `, z toho na plošině ${p.dose.sets}× 1 minuta na stupeň ${p.dose.level} z ${state.displayMax}` : p.variant === undefined ? '' : `, sestava ${'ABC'[p.variant]} ze tří`}</p>
     ${answers.includes('bleedmore') && state.notice !== 'bleeding' ? '<p class="note">Zesílené krvácení po cvičení prober s gynekologem. Dokud nepřejde, necvič naplno.</p>' : ''}
     ${p.ease ? `<p>${p.ease}</p>` : ''}${p.why ? `<p>${p.why}</p>` : ''}
-    ${p.type === 'strength' && !p.ease && P.canAdd(state, today()) ? '<p>Poslední dvě posilování byla lehká. Jestli chceš, přidej dvě opakování nebo o kousek těžší činku.</p>' : ''}
+    ${p.type === 'strength' && !p.ease && P.canAdd(state, today()) ? `<p>Poslední dvě posilování byla lehká. Jestli chceš, přidej dvě opakování${p.steps.some((s) => EXERCISES[s.ex]?.gear?.includes('weight')) ? ' nebo o kousek těžší činku' : ''}.</p>` : ''}
     <p class="small">${names.join(', ')}</p>
     ${done ? '<p class="done">Dnes hotovo. Další kolo už není potřeba.</p>' : ''}
     ${resume ? `<button class="main" data-act="resume-saved">Pokračovat od kroku ${resume.i + 1} z ${p.steps.length}</button>` : ''}

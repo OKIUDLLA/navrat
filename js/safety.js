@@ -126,7 +126,7 @@ export function evaluate(profile, todayIso) {
   reasons.push(...labels(DOCTOR_FIRST, p.doctorFirst).map((l) => `${l}: bez plošiny.`));
   reasons.push(...labels(PLATE_NO, blocked).map((l) => `${l}: bez plošiny.`));
   reasons.push(...labels(PELVIC, p.pelvic).map((l) => `${l}: plošina počká, pomůže fyzioterapeut pánevního dna.`));
-  if (!p.plateClearance) reasons.push('Lékař nebo fyzioterapeut zatím neodsouhlasil vibrační plošinu.');
+  if (!p.plateClearance) reasons.push('Vibrační plošina čeká na souhlas lékaře nebo fyzioterapeuta. Po pozastavení je potřeba nový.');
   // Bez jistého rozsahu by doporučený stupeň mohl znamenat plný výkon.
   if (!reasons.length && !DISPLAY_MAX.includes(p.displayMax)) reasons.push('Zatím není jasné, jaká je nejvyšší rychlost plošiny. Do té doby cvič bez ní.');
   return result(reasons.length ? 'offplate' : 'plate');

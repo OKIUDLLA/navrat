@@ -283,7 +283,12 @@ export function afterFeedback(state, todayIso) {
   const held = (s) => (bleeding ? { ...s, healed: false, notice: 'bleeding' } : s);
   // Zákaz po krvácení slabší upozornění nepřepíše. Zruší ho až projité otázky.
   if (!bleeding && state.notice === 'bleeding' && !state.healed) return state;
-  if (latest && !TRAINING.includes(latest.type)) return held({ ...state, notice: trouble(latest) ? 'watch' : state.notice ?? null });
+  if (latest && !TRAINING.includes(latest.type)) {
+    // Klidné cvičení bez potíží ukončí upozornění po klidném cvičení, po tréninku ne.
+    const trained = sinceBirth(state).filter((l) => TRAINING.includes(l.type)).at(-1);
+    const calmed = state.notice === 'watch' && latest.type === 'light' && !(trained && trouble(trained));
+    return held({ ...state, notice: trouble(latest) ? 'watch' : calmed ? null : state.notice ?? null });
+  }
   const last = (state.log ?? []).filter((l) => TRAINING.includes(l.type) && l.date >= state.phaseStart).slice(-3);
   const bad = last.filter((l) => trouble(l)).length;
   if (bad < 2) return held({ ...state, notice: latest && trouble(latest) ? 'watch' : null });
