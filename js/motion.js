@@ -1,5 +1,5 @@
 // Pohyb panáčků. Z krajních poloh dopočítá mezilehlé: chodidla drží na místě a končetiny si nechají délku.
-import { EXERCISES } from './exercises.js';
+import { EXERCISES, floor, plate } from './exercises.js';
 
 const p1 = (id) => structuredClone(EXERCISES[id].poses[0]);
 const p2 = (id) => structuredClone(EXERCISES[id].poses.at(-1));
@@ -16,6 +16,16 @@ const gait = (id, arms, mid, armsMid) => {
 const PASS = (x, y) => [[[x, y], [x + 4, y + 22], [x, 106], [x + 9, 107]], [[x, y], [x + 13, y + 18], [x - 3, y + 36], [x + 4, y + 42]]];
 const DOWN = (x, y) => { const leg = [[x, y], [x + 2, y + 22], [x - 1, 106], [x + 8, 107]]; return [leg, leg]; };
 
+/** Pohyb dokola přes obě krajní polohy: tam jednou cestou, zpátky druhou. */
+const around = (id, there, back) => [p1(id), but(p1(id), null, there), p2(id), but(p1(id), null, back)];
+const KNEES = { 3: [[80, 62], [76, 74], [76, 92]], 4: [[80, 62], [84, 74], [84, 92]] };
+/** Úkrok stranou: vykročit, přisunout druhou nohu a totéž zpátky. */
+const sidestep = () => {
+  const a = p1('bandwalk');
+  const b = p2('bandwalk');
+  return [a, b, { head: [a.head[0] + 22, a.head[1]], lines: a.lines.map((l) => l.map(([x, y]) => [x + 22, y])) }, b];
+};
+
 /**
  * frames = krajní polohy, když nestačí nákresy; band = konce gumy nebo lanka, [linie, kloub] nebo pevný bod {x, y};
  * move = o kolik se posune rekvizita; props = jiné rekvizity; pulse = místo, kde se pracuje dechem nebo stahem;
@@ -28,38 +38,46 @@ const REP = [1.6, 0.4, 1.6, 0.4];
 const at = (x, y) => ({ x, y });
 
 const MOTION = {
-  stand: { frames: [p1('stand'), { head: [78, 23], lines: [[[76, 37], [70, 62]], [[70, 62], [83, 78], [74, 95], [84, 96]], [[76, 39], [82, 51], [94, 50]]] }] },
   calf: { frames: [{ head: [79, 21], lines: [[[77, 35], [73, 60]], [[73, 60], [83, 77], [75, 95], [84, 96]], [[77, 37], [83, 49], [94, 49]]] }, p1('calf')] },
   march: { frames: gait('march', { 3: [[79, 41], [90, 52], [98, 44]], 4: [[79, 41], [68, 52], [71, 62]] }, DOWN(77, 63), { 3: [[79, 41], [77, 55], [83, 66]], 4: [[79, 41], [77, 55], [83, 66]] }), cycle: 2.4 },
   walk: { frames: gait('walk', { 3: [[82, 39], [91, 52], [102, 55]], 4: [[82, 39], [71, 51], [65, 62]] }, PASS(79, 61), { 3: [[82, 39], [79, 54], [84, 66]], 4: [[82, 39], [79, 54], [84, 66]] }), cycle: 1.8 },
   carry: { frames: gait('carry', { 4: [[82, 39], [84, 54], [94, 62]] }, PASS(79, 61), { 4: [[82, 39], [77, 53], [80, 66]] }), cycle: 2.2 },
   breath: { pulse: [64, 97], beat: [4, 0, 6, 0], cue: ['nádech', 'výdech'] },
-  brace: { pulse: [68, 98], shrink: true, beat: SLOW },
-  pelvic: { pulse: [97, 78], shrink: true, beat: HOLD },
+  sitstand: { beat: [1.6, 0.4, 3, 0.4] },
+  bridge: { beat: [1.6, 0.6, 3, 0.4] },
+  calfraise: { beat: [1.5, 0.5, 3, 0.5] },
+  figure4: { beat: HOLD },
+  ballbridge: { beat: HOLD },
+  brace: { frames: [breathing(p1('brace')), p1('brace')], pulse: [76, 98], shrink: true, beat: HOLD },
+  pelvic: { pulse: [97, 78], shrink: true, beat: [1.5, 5, 1.5, 4] },
   tilt: { frames: [but(p1('tilt'), null, { 0: [[45, 101], [64, 97], [84, 102]] }), p1('tilt')], beat: SLOW },
   clam: { frames: [but(p1('clam'), null, { 2: [[82, 101], [109, 100], [94, 106]] }), p1('clam')] },
-  row: { frames: [but(p1('row'), null, { 2: [[58, 69], [75, 78], [93, 87]] }), p1('row')], props: [], band: [[2, 2], at(114, 98)] },
-  birddog: { frames: [but(p1('birddog'), null, { 2: [[62, 74], [62, 105], [44, 107]], 4: [[94, 72], [94, 89], [94, 106]] }), p1('birddog')], beat: SLOW },
+  row: { frames: [but(p1('row'), null, { 2: [[58, 69], [75, 78], [93, 87]] }), p1('row')], glide: 2, props: [], band: [[2, 2], at(114, 98)] },
+  birddog: { frames: [but(p1('birddog'), null, { 2: [[62, 74], [62, 105], [44, 107]], 4: [[94, 72], [94, 89], [94, 106]] }), p1('birddog')], beat: HOLD },
   deadbug: { frames: [but(p1('deadbug'), null, { 2: [[82, 104], [84, 78], [108, 77]] }), p1('deadbug')], beat: SLOW },
   neck: { frames: [but(p2('neck'), [80, 22]), p2('neck')], beat: HOLD },
-  chest: { frames: [{ head: [107, 23], lines: [[[106, 37], [105, 63]], [[105, 63], [95, 83], [90, 106], [81, 107]], [[105, 63], [104, 85], [110, 106], [101, 107]], [[106, 40], [116, 50], [125, 35]]] }, p1('chest')], beat: HOLD },
+  chest: { frames: [{ head: [115, 23], lines: [[[114, 37], [113, 63]], [[113, 63], [103, 83], [98, 106], [89, 107]], [[113, 63], [112, 85], [118, 106], [109, 107]], [[114, 40], [124, 47], [124, 32]]] }, p1('chest')], beat: HOLD },
   childpose: { frames: [{ head: [111, 66], lines: [[[98, 75], [60, 75]], [[60, 75], [66, 104], [47, 107]], [[94, 75], [107, 92], [122, 106]]] }, p1('childpose')], beat: HOLD },
   hipflexor: { frames: [{ head: [66, 43], lines: [[[65, 57], [64, 84]], [[64, 84], [86, 82], [93, 106], [102, 107]], [[64, 84], [62, 105], [42, 107]], [[65, 60], [76, 70], [86, 79]]] }, p1('hipflexor')], beat: HOLD },
   hamstring: { frames: [but(p1('hamstring'), [61, 20], { 0: [[60, 34], [58, 62]], 3: [[60, 37], [68, 51], [74, 65]] }), p1('hamstring')], beat: HOLD },
   calfstretch: { frames: [{ head: [99, 31], lines: [[[92, 44], [77, 66]], [[77, 66], [89, 84], [97, 106], [106, 107]], [[77, 66], [66, 85], [54, 105], [63, 107]], [[91, 46], [108, 45], [125, 42]]] }, p1('calfstretch')], beat: HOLD },
-  kneeroll: { beat: SLOW }, catcow: { beat: SLOW }, openbook: { beat: SLOW }, ballcircle: { beat: [1.5, 0, 1.5, 0] }, shoulders: { beat: [1.2, 0, 1.2, 0] }, shift: { beat: [1.5, 0.4, 1.5, 0.4] },
+  catcow: { beat: SLOW }, openbook: { beat: SLOW }, shift: { beat: [1.5, 0.4, 1.5, 0.4] },
+  // Kruhy a střídání stran: mezi krajními nákresy projde ještě středem nebo horem a spodem.
+  shoulders: { frames: around('shoulders', { 2: [[80, 39], [95, 33]] }, { 2: [[80, 39], [68, 50]] }), cycle: 4 },
+  kneeroll: { frames: around('kneeroll', KNEES, KNEES), cycle: 6 },
+  ballcircle: { frames: around('ballcircle', { 0: [[61, 48], [61, 73]], 1: [[61, 73], [79.5, 85.1], [82, 106], [91, 107]] }, { 0: [[61, 48], [61, 77]], 1: [[61, 77], [83, 82], [82, 106], [91, 107]] }), cycle: 4 },
   heelslide: { frames: twin('heelslide'), glide: 2, beat: SLOW },
   kneelift: { frames: twin('kneelift'), beat: SLOW },
-  singlebridge: { frames: [but(p2('singlebridge'), null, { 1: p1('singlebridge').lines[1], 2: p1('singlebridge').lines[1] }), p2('singlebridge')], beat: SLOW },
+  singlebridge: { frames: [but(p2('singlebridge'), null, { 1: p1('singlebridge').lines[1], 2: p1('singlebridge').lines[1] }), p2('singlebridge')], beat: HOLD },
   lunge: { frames: twin('lunge', [[80, 61], [84, 83], [78, 106], [87, 107]]), beat: SLOW },
-  sideplank: { frames: [{ head: [38, 78], lines: [[[50, 86], [77, 103]], [[77, 103], [98, 105], [119, 107]], [[53, 88], [48, 105], [64, 107]], [[53, 88], [63, 90], [75, 98]]] }, p2('sideplank')], beat: HOLD },
+  sideplank: { beat: HOLD },
   bear: { frames: [but(p2('bear'), p1('bear').head, { 0: p1('bear').lines[0], 1: [...p1('bear').lines[1], [46, 108]], 2: p1('bear').lines[2] }), p2('bear')], beat: HOLD },
-  bandwalk: { props: [], band: [[1, 1], [2, 1]] },
+  bandwalk: { frames: sidestep(), cycle: 5, props: [], band: [[1, 1], [2, 1]] },
   bandpull: { props: [], band: [[3, 2], [4, 2]] },
-  ballwall: { frames: [but(p1('ballwall'), null, { 1: [[96, 60], [84, 82], [76, 106], [67, 107]] }), p2('ballwall')], move: { 1: [[0, -10], [0, 10]] } },
+  ballwall: { frames: [but(p1('ballwall'), null, { 1: [[96, 60], [84, 82], [76, 106], [67, 107]] }), p2('ballwall')], move: { 1: [[0, -10], [0, 0.5]] } },
   mrow: { props: ['M44 88H72M58 88V108', 'M130 20V108'], band: [[2, 2], at(130, 68)] },
   mpull: { props: ['M44 88H72M58 88V108', 'M130 108V8H74'], band: [[2, 2], at(74, 8)] },
-  mpress: { props: ['M44 88H72M58 88V108', 'M44 88V44', 'M102 20H130V108'], bar: [[2, 2], at(102, 20)] },
+  mpress: { glide: 2, props: ['M50 88H72M58 88V108', 'M50 88V44', 'M69 20H130V108'], bar: [[2, 2], at(69, 20)] },
 };
 
 /** Cviky bez pohybu (výdrž) jen klidně dýchají: hrudník a hlava se nepatrně zvednou. */
@@ -159,14 +177,14 @@ export function drawing(id, u, cue = '') {
   const pose = poseAt(id, u);
   const joint = (j) => (Array.isArray(j) ? pose.lines[j[0]][j[1]] : [j.x, j.y]);
   const props = (m.props ?? EXERCISES[id].props ?? []).map((p, i) => {
-    if (p === 'plate' || p === 'plateR') return '<rect class="plate" x="52" y="98" width="56" height="10" rx="4"/>';
+    if (p === 'plate' || p === 'plateR') return plate(p);
     const [x, y] = m.move?.[i] ? mixPt(...m.move[i], u) : [0, 0];
     return `<path class="prop" d="${p}"${x || y ? ` transform="translate(${n1(x)} ${n1(y)})"` : ''}/>`;
   }).join('');
   const cord = m.band ? `<path class="band" d="${path(m.band.map(joint))}"/>` : m.bar ? `<path class="prop" d="${path(m.bar.map(joint))}"/>` : '';
   const pulse = m.pulse ? `<circle class="pulse" cx="${m.pulse[0]}" cy="${m.pulse[1]}" r="${n1(m.shrink ? 17 - 8 * u : 9 + 8 * u)}"/>` : '';
   const text = cue ? `<text x="64" y="66">${cue}</text>` : '';
-  return `<path class="floor" d="M8 109H152"/>${props}<g class="pose"><circle cx="${n1(pose.head[0])}" cy="${n1(pose.head[1])}" r="8"/>${
+  return `${floor(id)}${props}<g class="pose"><circle cx="${n1(pose.head[0])}" cy="${n1(pose.head[1])}" r="8"/>${
     pose.lines.map((l, i) => `<path class="${i ? 'limb' : 'torso'}" d="${path(l)}"/>`).join('')}${
     pose.load.map(([x, y]) => `<rect class="load" x="${n1(x - 8)}" y="${n1(y - 4)}" width="16" height="8" rx="3"/>`).join('')}</g>${cord}${pulse}${text}`;
 }

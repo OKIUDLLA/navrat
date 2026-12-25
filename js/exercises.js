@@ -1,6 +1,7 @@
 // Cviky a jejich nákresy. Póza: head [x,y], lomené čáry těla a případně load (váha v ruce); plátno 160×116, podlaha y=108.
 // group = skupina v seznamu, min = fáze, od které cvik smí být, do = obvyklá dávka, sides = na obě strany,
-// half = co udělat v polovině času, gear = potřebná pomůcka, swap = náhrada bez ní, load = závaží, strain = větší tlak v břiše.
+// half = co udělat v polovině času, gear = potřebná pomůcka, swap = náhrada bez ní, load = závaží, strain = větší tlak v břiše,
+// top = nákres shora, bez podlahy.
 import { MORE } from './moves.js';
 
 const chair = 'M112 58V108M84 84H112M86 84V108';
@@ -23,8 +24,8 @@ export const EXERCISES = {
     steps: ['Nohy blízko u sebe, kolena pokrčená.', 'Pomalu přenes váhu na jednu nohu, pak na druhou.', 'Obě chodidla zůstávají na desce.'],
     avoid: 'Nezvedej nohu a netoč se v pase.',
     poses: [
-      { head: [86, 20], lines: [[[84, 34], [82, 60]], [[82, 60], [71, 78], [71, 95]], [[82, 60], [93, 78], [89, 95]], [[84, 37], [73, 48], [75, 59]], [[84, 37], [96, 48], [94, 59]]] },
-      { head: [74, 20], lines: [[[76, 34], [78, 60]], [[78, 60], [67, 78], [71, 95]], [[78, 60], [89, 78], [89, 95]], [[76, 37], [64, 48], [66, 59]], [[76, 37], [87, 48], [85, 59]]] },
+      { head: [88, 22], lines: [[[87, 36], [86, 62]], [[86, 62], [72.3, 78.1], [71, 95]], [[86, 62], [97.5, 79.7], [89, 95]], [[87, 39], [76, 50], [78, 61]], [[87, 39], [99, 50], [97, 61]]] },
+      { head: [72, 22], lines: [[[73, 36], [74, 62]], [[74, 62], [62.5, 79.7], [71, 95]], [[74, 62], [87.7, 78.1], [89, 95]], [[73, 39], [61, 50], [63, 61]], [[73, 39], [84, 50], [82, 61]]] },
     ],
     props: ['plate'],
   },
@@ -36,7 +37,7 @@ export const EXERCISES = {
     avoid: 'Nezadržuj dech a nahoře nepropínej kolena.',
     poses: [
       { head: [77, 20], lines: [[[75, 34], [71, 59]], [[71, 59], [82, 76], [74, 95], [84, 96]], [[75, 36], [80, 48], [92, 48]]] },
-      { head: [84, 31], lines: [[[79, 44], [63, 67]], [[63, 67], [85, 75], [75, 95], [85, 96]], [[79, 46], [88, 55], [101, 52]]] },
+      { head: [82, 27], lines: [[[78, 40.5], [68.5, 64]], [[68.5, 64], [84, 77], [75, 95], [85, 96]], [[78, 42.5], [86, 52.5], [98, 50]]] },
     ],
     props: ['plate'],
   },
@@ -56,7 +57,7 @@ export const EXERCISES = {
     steps: ['Posaď se na pevnou židli před plošinou.', 'Polož chodidla na desku, kolena v pravém úhlu.', 'Opři záda a nech lýtka povolit.'],
     avoid: 'Nesedej si na samotnou desku.',
     poses: [{ head: [48, 27], lines: [[[46, 41], [44, 68]], [[44, 68], [72, 70], [74, 95], [84, 96]], [[46, 43], [54, 57], [64, 64]]] }],
-    props: ['plateR', 'M32 40V108M32 74H58M57 74V108'],
+    props: ['plateR', 'M37 40V108M37 74H58M57 74V108'],
   },
   march: {
     name: 'Rozchůze na místě',
@@ -128,7 +129,7 @@ export const EXERCISES = {
     steps: ['Seď na kraji pevné židle, chodidla pod koleny.', 'S výdechem vstaň bez pomoci rukou.', 'Pomalu se vrať, tři vteřiny dolů.'],
     avoid: 'Nepadej do sedu a nezadržuj dech.',
     poses: [
-      { head: [86, 34], lines: [[[88, 48], [96, 78]], [[96, 78], [70, 82], [72, 106], [62, 107]], [[88, 50], [78, 60], [66, 58]]] },
+      { head: [77, 37], lines: [[[81, 50], [96, 78]], [[96, 78], [70, 82], [72, 106], [62, 107]], [[82, 52], [72, 62], [60, 60]]] },
       { head: [73, 18], lines: [[[73, 32], [74, 60]], [[74, 60], [72, 83], [72, 106], [62, 107]], [[73, 35], [66, 48], [54, 48]]] },
     ],
     props: [chair],
@@ -187,7 +188,7 @@ export const EXERCISES = {
     avoid: 'Nekulať záda. Zatím bez činek, později s lehkou zátěží.',
     poses: [
       { head: [75, 22], lines: [[[74, 36], [72, 63]], [[72, 63], [77, 84], [74, 106], [84, 107]], [[74, 39], [64, 50], [72, 60]]] },
-      { head: [102, 45], lines: [[[91, 51], [64, 64]], [[64, 64], [77, 84], [74, 106], [84, 107]], [[90, 53], [77, 70], [66, 65]]] },
+      { head: [102, 45], lines: [[[91, 51], [64, 64]], [[64, 64], [77, 84], [74, 106], [84, 107]], [[90, 53], [75.6, 49], [69, 60]]] },
     ],
   },
   deadbug: {
@@ -201,6 +202,10 @@ export const EXERCISES = {
   ...MORE,
 };
 
+/** Deska; plateR je kousek dál, aby nestála pod nohou židle. */
+export const plate = (p) => `<rect class="plate" x="${p === 'plateR' ? 62 : 52}" y="98" width="56" height="10" rx="4"/>`;
+export const floor = (id) => (EXERCISES[id].top ? '' : '<path class="floor" d="M8 109H152"/>');
+
 const line = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join('');
 
 const body = (pose, cls) => `<g class="${cls}"><circle cx="${pose.head[0]}" cy="${pose.head[1]}" r="8"/>${
@@ -210,14 +215,14 @@ const body = (pose, cls) => `<g class="${cls}"><circle cx="${pose.head[0]}" cy="
 export function figure(id) {
   const ex = EXERCISES[id];
   const props = (ex.props ?? []).map((p) => {
-    if (p === 'plate' || p === 'plateR') return '<rect class="plate" x="52" y="98" width="56" height="10" rx="4"/>';
+    if (p === 'plate' || p === 'plateR') return plate(p);
     if (p.startsWith('band:')) return `<path class="band" d="${p.slice(5)}"/>`;
     return `<path class="prop" d="${p}"/>`;
   }).join('');
   const poses = ex.poses.length > 1
     ? body(ex.poses[0], 'ghost') + body(ex.poses[1], 'pose')
     : body(ex.poses[0], 'pose');
-  return `<svg class="figure" viewBox="0 0 160 116" aria-hidden="true"><path class="floor" d="M8 109H152"/>${props}${poses}</svg>`;
+  return `<svg class="figure" viewBox="0 0 160 116" aria-hidden="true">${floor(id)}${props}${poses}</svg>`;
 }
 
 export const GROUPS = [['calm', 'Klid a dech'], ['release', 'Uvolnění'], ['core', 'Střed těla'], ['legs', 'Nohy a zadek'], ['upper', 'Ramena a záda'], ['weights', 'S činkami'], ['ball', 'Na míči'], ['machine', 'Na stroji'], ['plate', 'Na plošině']];

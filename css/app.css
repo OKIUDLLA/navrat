@@ -149,6 +149,8 @@ details { border-bottom: 1px solid var(--line); }
 summary { padding: .875rem 0; font-weight: 600; cursor: pointer; }
 details[open] { padding-bottom: .5rem; }
 .file { position: relative; }
+.restore { margin-top: 1.5rem; text-align: center; }
+.restore p { margin: 0; }
 .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .file:focus-within { outline: 3px solid var(--gold-ink); }
 

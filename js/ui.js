@@ -102,7 +102,8 @@ function screenSetup() {
     <h1>${st.title}</h1>${st.body(view.draft)}
     <div class="row">${view.step || state.ready ? '<button type="button" class="quiet" data-act="setup-back">Zpět</button>' : ''}
     <button class="main">${view.step === STEPS.length - 1 ? 'Uložit a zobrazit výsledek' : 'Pokračovat'}</button></div>
-    ${state.ready ? '' : '<button type="button" class="quiet" data-act="browse">Prohlédnout si cviky a vyzkoušet zvuk</button>'}</form>`;
+    ${state.ready ? '' : '<button type="button" class="quiet" data-act="browse">Prohlédnout si cviky a vyzkoušet zvuk</button>'}
+    ${state.ready || view.step ? '' : `<section class="restore"><p>Máš zálohu z jiného telefonu?</p>${importField}<p class="error" role="alert"></p></section>`}</form>`;
 }
 
 /** Rozdělaný dotazník pokračuje, kde skončil. Další den se znovu zeptá na varovné příznaky. */
@@ -265,11 +266,19 @@ function screenRed() {
 /* ---------- Pohyblivé ukázky ---------- */
 
 let demoOn = !calm(); // kdo má v telefonu omezený pohyb, pustí si ukázku klepnutím
-const demo = (id) => `<button type="button" class="demo" data-act="demo" data-move="${id}" data-on="${demoOn}" aria-label="${demoOn ? 'Zastavit' : 'Přehrát'} ukázku pohybu">${figure(id)}<span>ukázka</span></button>`;
-function runDemo() {
+const demo = (id) => `<button type="button" class="demo" data-act="demo" data-move="${id}">${figure(id)}<span>ukázka</span></button>`;
+/** Spustí nebo zastaví ukázku na obrazovce. Při pozastaveném cvičení stojí, dokud o ni klepnutím neřekne (asked). */
+function runDemo(asked = false) {
   const el = root.querySelector('.demo');
-  if (el && demoOn) play(el.querySelector('svg'), el.dataset.move); else stop();
+  const waits = session?.timer && el?.closest('[data-running="false"]');
+  const on = Boolean(el?.getClientRects().length) && demoOn && (asked || !waits);
+  if (el) {
+    el.dataset.on = on;
+    el.setAttribute('aria-label', `Ukázka pohybu, ${on ? 'zastavit' : 'přehrát'}`);
+  }
+  if (on) play(el.querySelector('svg'), el.dataset.move); else stop();
 }
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => { demoOn = !e.matches; runDemo(); });
 
 /* ---------- Průběh cvičení ---------- */
 
@@ -410,6 +419,7 @@ function screenSession() {
       <li>Zapni plošinu, tlačítkem MODE zvol na displeji MA.</li>
       <li>Rychlost v okénku SPEED nastavíš po spuštění na stupeň <strong>${s.level}</strong> z ${state.displayMax}. Víc dnes ne.</li>
       ${state.log.some((l) => l.type === 'plate') ? '' : `<li><b>Poprvé ji zkus naprázdno.</b> Spusť ji na stupni ${s.level}, nestoupej na ni a pak ji zastav. Má se kývat pomalu a mírně. Když kmitá rychle, cvičení ukonči a oprav nejvyšší rychlost ve zdravotních odpovědích.</li>`}
+      ${'wakeLock' in navigator ? '' : '<li>Displej ti může během cvičení zhasnout a čas se zastaví. V nastavení telefonu prodluž dobu do uzamčení.</li>'}
       <li>Kolena pokrčená, chodidla blízko u sebe.</li></ul>
       ${foot('<button class="main" data-act="next">Mám připraveno</button>')}</div>`;
   }
@@ -454,6 +464,8 @@ function togglePause(force) {
   const el = root.querySelector('.session');
   el.dataset.running = t.running;
   el.querySelector('[data-act=pause]').textContent = t.running ? 'Pozastavit' : 'Pokračovat';
+  if (t.running) keepAwake(true); // zámek displeje mohl zmizet při odchodu z aplikace
+  runDemo();
 }
 
 const screenEnd = () => `<div class="session"><h1>Ukončit cvičení?</h1>${session.steps.some((s) => s.kind === 'plate') ? '<p>Nejdřív zastav plošinu a slez.</p>' : ''}
@@ -638,6 +650,8 @@ function filterAdvice() {
   root.querySelector('#found').textContent = !words.length ? '' : found ? `Nalezeno: ${found}` : 'Nic takového tu není. Zkus jiné slovo.';
 }
 
+const savedOn = () => (state.lastBackup ? ` Poslední záloha: ${czDate(state.lastBackup)}.` : '');
+
 const screenInfo = () => `<div class="page"><h1>Rady</h1>
   <label class="field">Hledat<input type="search" data-act="advice" value="${esc(advice)}" autocomplete="off" placeholder="třeba záda, jizva, káva"></label><p class="small" id="found" role="status"></p>
   ${TOPICS.map(([id, title]) => `<section data-topic="${id}"><h2>${title}</h2>${ARTICLES.filter(([k]) => k === id).map(([, t, h]) => `<details><summary>${t}</summary>${h}</details>`).join('')}${id === 'food' ? foods() : ''}</section>`).join('')}
@@ -651,9 +665,9 @@ const screenInfo = () => `<div class="page"><h1>Rady</h1>
     <label class="field">Čas<input type="time" name="time" value="10:00" required></label><button class="quiet">Přidat do kalendáře</button><p class="error" role="alert"></p></form></section>
   <section><h2>Pro fyzioterapeuta</h2><p>Seznam všech cviků podle fází, ať ho může projít a škrtnout, co se pro tebe nehodí.</p>
     <button class="quiet" data-act="physio">Otevřít seznam cviků</button></section>
-  <section><h2>Tvoje data</h2><p>Jsou jen v tomto telefonu. Bez zálohy o ně přijdeš, když smažeš data prohlížeče.${state.lastBackup ? ` Poslední záloha: ${czDate(state.lastBackup)}.` : ''}</p>
+  <section><h2>Tvoje data</h2><p>Jsou jen v tomto telefonu. Bez zálohy o ně přijdeš, když smažeš data prohlížeče.<span id="saved">${savedOn()}</span></p>
     <button class="quiet" data-act="export">Stáhnout zálohu</button>
-    <label class="quiet file">Obnovit ze zálohy<input type="file" accept="application/json,.json" data-act="import"></label>
+    ${importField}
     <button class="quiet alarm" data-act="wipe">Smazat všechna data</button><p class="error" role="alert"></p></section>
   <p class="small">Aplikace není zdravotnický prostředek. Při pochybnostech rozhoduje lékař nebo fyzioterapeut.</p></div>`;
 
@@ -668,10 +682,21 @@ const screenPhysio = () => `<div class="page"><h1>Cviky ke kontrole</h1><p>Aplik
 const screenWipe = () => `<div class="page"><h1>Smazat všechna data?</h1><p>Zmizí odpovědi, tréninky i váha. Vrátit to nejde.</p>
   <button class="main danger" data-act="wipe-ok">Smazat všechna data</button><button class="quiet" data-act="close">Nechat</button></div>`;
 
+const importField = '<label class="quiet file">Obnovit ze zálohy<input type="file" accept="application/json,.json" data-act="import"></label>';
+
+/** Co je v záloze a o co by přišla. */
+function screenImport() {
+  const brief = (s) => `${plural(s.log.length, 'záznam cvičení a chůze', 'záznamy cvičení a chůze', 'záznamů cvičení a chůze')}${s.log.length ? `, poslední ${czDate(s.log.at(-1).date)}` : ''}, ${plural(s.weights.length, 'zápis váhy', 'zápisy váhy', 'zápisů váhy')}`;
+  return `<div class="page"><h1>Obnovit ze zálohy?</h1><p><b>V záloze:</b> ${brief(view.next)}.</p>
+  ${state.ready ? `<p><b>Teď v telefonu:</b> ${brief(state)}. Záloha to celé nahradí a vrátit to nejde.</p>` : ''}
+  <p>Na zdraví a na dnešek se tě aplikace potom znovu zeptá.</p>
+  <button class="main${state.ready ? ' danger' : ''}" data-act="import-ok">${state.ready ? 'Nahradit zálohou' : 'Obnovit'}</button><button class="quiet" data-act="close">${state.ready ? 'Nechat současná data' : 'Zpět'}</button></div>`;
+}
+
 /* ---------- Vykreslení a události ---------- */
 
 const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cvičení', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Rady', screenInfo] };
-const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, set: screenSet, physio: screenPhysio, wipe: screenWipe };
+const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, set: screenSet, physio: screenPhysio, wipe: screenWipe, import: screenImport };
 
 /** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami.
  * Dvakrát kvůli dvojicím („a s“); lookbehind by na iOS před 16.4 shodil celou aplikaci. */
@@ -739,11 +764,18 @@ function go(name, extra = {}, way = name ? 'in' : 'back') {
 
 function rerender() {
   const y = window.scrollY;
-  const { act, min, id } = document.activeElement?.dataset ?? {};
+  const from = document.activeElement;
+  const { act, min, id } = from?.dataset ?? {};
+  const title = from?.closest?.('section')?.querySelector('h2')?.textContent;
   render();
   window.scrollTo(0, y);
   // Tlačítko po překreslení nezmizí odečítači pod prstem.
-  if (act) root.querySelector(`[data-act="${act}"]${min ? `[data-min="${min}"]` : ''}${id ? `[data-id="${id}"]` : ''}:not(:disabled)`)?.focus({ preventScroll: true });
+  if (!from || from === document.body) return;
+  const same = act && root.querySelector(`[data-act="${act}"]${min ? `[data-min="${min}"]` : ''}${id ? `[data-id="${id}"]` : ''}:not(:disabled)`);
+  const head = same || [...root.querySelectorAll('h2')].find((h) => h.textContent === title);
+  if (!head) { focusTitle(); return; }
+  if (!same) head.tabIndex = -1;
+  head.focus({ preventScroll: true });
 }
 
 /** Aplikace z plochy iPhonu soubory nestahuje spolehlivě, nabídka Sdílet je umí předat dál. Vrací false, když sdílení zruší. */
@@ -777,10 +809,8 @@ const ACTIONS = {
   red: () => { togglePause(true); go('red', { back: view }); },
   close: () => { const { back: b, y } = view; go(b?.name ?? null, { ...b, paused: true }, 'back'); if (y) window.scrollTo(0, y); },
   demo: (el) => {
-    demoOn = !demoOn;
-    el.dataset.on = demoOn;
-    el.setAttribute('aria-label', `${demoOn ? 'Zastavit' : 'Přehrát'} ukázku pohybu`);
-    runDemo();
+    demoOn = el.dataset.on !== 'true';
+    runDemo(true);
   },
   same: () => { commit({ checked: today() }); render(); focusTitle(); },
   recheck: () => { drafts.daily = (state.daily?.answers ?? []).map((a) => ['daily', a]); commit({ daily: null }); render(); focusTitle(); },
@@ -789,13 +819,18 @@ const ACTIONS = {
   next: () => { unlockSound(); nextStep(); },
   work: () => { unlockSound(); work(); },
   done: () => { unlockSound(); stepDone(); },
-  more: () => session.timer?.add(30),
+  more: () => {
+    const t = session.timer;
+    if (!t) return;
+    t.add(30);
+    if (!t.running) showTime(Math.ceil(t.left / 1000), 1 - t.left / t.total);
+  },
   'sound-test': () => { unlockSound(); signal('work', true); },
   pause: () => { unlockSound(); togglePause(); },
   end: () => { togglePause(true); go('end'); },
-  resume: () => { unlockSound(); view = { name: 'session' }; render(); focusTitle(); session.timer?.start(); },
+  resume: () => { unlockSound(); view = { name: 'session' }; render(); focusTitle(); session.timer?.start(); keepAwake(true); },
   'end-ok': finishSession,
-  advance: () => { if (P.advance(state, today()).ready) { commit({ phase: state.phase + 1, best: Math.max(state.best, state.phase + 1), phaseStart: today() }); render(); } },
+  advance: () => { if (P.advance(state, today()).ready) { commit({ phase: state.phase + 1, best: Math.max(state.best, state.phase + 1), phaseStart: today() }); render(); focusTitle(); } },
   pelvic: () => { const t = today(); commit({ pelvicDone: { ...state.pelvicDone, [t]: Math.min(3, (state.pelvicDone[t] ?? 0) + 1) } }); rerender(); },
   'pelvic-undo': () => { const p = { ...state.pelvicDone }; const t = today(); if (p[t] > 1) p[t] -= 1; else delete p[t]; commit({ pelvicDone: p }); rerender(); },
   walk: (el) => { commit({ log: [...state.log, { type: 'walk', date: today(), min: +el.dataset.min, symptoms: [] }] }); rerender(); },
@@ -811,17 +846,27 @@ const ACTIONS = {
     const text = JSON.stringify({ ...state, lastBackup: today() }, null, 2);
     if (!await deliver(text, `navrat-zaloha-${today()}.json`, 'application/json')) return;
     commit({ lastBackup: today() });
-    rerender();
+    // V Radách se mění jen věta o záloze, rozečtený článek a vybrané dny zůstanou.
+    const saved = root.querySelector('#saved');
+    if (saved) saved.textContent = savedOn(); else rerender();
   },
   physio: () => go('physio', { back: view, y: window.scrollY }),
   'physio-send': () => deliver(`Cviky ke kontrole, aplikace Návrat\n\n${physioList().map(([t, l]) => `${t}\n${l.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}\n`, 'cviky-ke-kontrole.txt', 'text/plain'),
+  'import-ok': () => {
+    // Záloha neví, co se stalo po ní: varovné příznaky zůstanou a na zdraví se aplikace znovu zeptá.
+    const { next } = view;
+    forget(...KEPT);
+    commit({ ...next, redFlags: S.RED_FLAGS.map((f) => f.id).filter((f) => next.redFlags.includes(f) || state.redFlags.includes(f)), pregnant: next.pregnant || state.pregnant, checked: null, daily: null });
+    tab = 'dnes';
+    go(null);
+  },
   wipe: () => go('wipe'),
   'wipe-ok': () => { forget(...KEPT); wipe(); state = structuredClone(EMPTY); tab = 'dnes'; go(null); },
 };
 
 root.addEventListener('click', (e) => {
   touched = true;
-  if (e.target.closest('summary')) dirty = true;
+  if (e.target.closest('summary, .file')) dirty = true; // výběr souboru aplikaci schová, nová verze ho nesmí zahodit
   const el = e.target.closest('button[data-act]');
   if (el && !el.disabled) ACTIONS[el.dataset.act]?.(el);
 });
@@ -837,8 +882,14 @@ root.addEventListener('change', async (e) => {
   if (act === 'sound') commit({ sound: e.target.checked });
   if (act === 'import' && e.target.files[0]) {
     let next = null;
+    const error = e.target.closest('section').querySelector('.error');
+    error.textContent = '';
     try { next = normalize(JSON.parse(await e.target.files[0].text())); } catch { /* neplatný soubor */ }
-    if (next) { forget(...KEPT); commit(next); tab = 'dnes'; go(null); } else root.querySelector('.error').textContent = 'Tohle není záloha z této aplikace. Vyber soubor navrat-zaloha.';
+    e.target.value = ''; // stejný soubor jde vybrat znovu
+    if (!next?.ready) { error.textContent = 'Tohle není záloha z této aplikace. Vyber soubor navrat-zaloha.'; return; }
+    if (!e.target.isConnected) return; // mezitím odešla jinam
+    if (view?.name === 'setup') keepDraft();
+    go('import', { next, back: view, y: window.scrollY });
   }
 });
 
@@ -918,6 +969,7 @@ document.addEventListener('visibilitychange', () => {
     if (session && session.steps[session.i]?.ex !== 'walk') togglePause(true);
   } else {
     followTextSize();
+    runDemo();
     updates?.update().catch(() => {});
     if (view?.name === 'session') keepAwake(true);
     // Jen po změně dne. Jinak by zmizely zaškrtnuté odpovědi i rozečtený článek.
