@@ -132,11 +132,14 @@ export function evaluate(profile, todayIso) {
   return result(reasons.length ? 'offplate' : 'plate');
 }
 
+/** Data porodu blíž než 200 dní jsou týž porod, jen opravené datum. */
+export const sameBirth = (a, b) => Boolean(a.birthDate && b.birthDate) && Math.abs(daysBetween(a.birthDate, b.birthDate)) < 200;
+
 /** Pozdější porod i s jeho typem. U téhož porodu (oprava data nebo typu) platí delší hojení po řezu. */
 function laterBirth(a, b) {
   const [x, y] = [a, b].filter((p) => p.birthDate).sort((p, q) => (p.birthDate < q.birthDate ? 1 : -1));
   if (!x) return {};
-  const same = y && daysBetween(y.birthDate, x.birthDate) < 200;
+  const same = y && sameBirth(x, y);
   return { birthDate: x.birthDate, birthType: same && y.birthType === 'cesarean' ? 'cesarean' : x.birthType };
 }
 

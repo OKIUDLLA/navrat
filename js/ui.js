@@ -243,6 +243,14 @@ function currentPlan() {
   return P.plan(state, d.level, d.short, t);
 }
 
+/** Po dvou lehkých nebo těžkých posilováních poradí, jak dál. Činku zmíní, jen když ji dnešní sestava má. */
+function feelTip(p) {
+  if (p.type !== 'strength' || p.ease) return '';
+  const weight = p.steps.some((s) => EXERCISES[s.ex]?.gear?.includes('weight'));
+  if (P.tooHard(state, today())) return `<p>Poslední dvě posilování byla těžká. Uber u každého cviku dvě opakování${weight ? ' nebo vezmi lehčí činku' : ''}.</p>`;
+  return P.canAdd(state, today()) ? `<p>Poslední dvě posilování byla lehká. Jestli chceš, přidej dvě opakování${weight ? ' nebo o kousek těžší činku' : ''}.</p>` : '';
+}
+
 function planCard(ev, answers) {
   const p = currentPlan();
   if (p.type === 'rest') {
@@ -261,7 +269,7 @@ function planCard(ev, answers) {
     <p class="facts">${mins(P.minutes(p.steps))}${p.dose ? `, z toho na plošině ${p.dose.sets}× 1 minuta na stupeň ${p.dose.level} z ${state.displayMax}` : p.variant === undefined ? '' : `, sestava ${'ABC'[p.variant]} ze tří`}</p>
     ${answers.includes('bleedmore') && state.notice !== 'bleeding' ? '<p class="note">Zesílené krvácení po cvičení prober s gynekologem. Dokud nepřejde, necvič naplno.</p>' : ''}
     ${p.ease ? `<p>${p.ease}</p>` : ''}${p.why ? `<p>${p.why}</p>` : ''}
-    ${p.type === 'strength' && !p.ease && P.canAdd(state, today()) ? `<p>Poslední dvě posilování byla lehká. Jestli chceš, přidej dvě opakování${p.steps.some((s) => EXERCISES[s.ex]?.gear?.includes('weight')) ? ' nebo o kousek těžší činku' : ''}.</p>` : ''}
+    ${feelTip(p)}
     <p class="small">${names.join(', ')}</p>
     ${done ? '<p class="done">Dnes hotovo. Další kolo už není potřeba.</p>' : ''}
     ${resume ? `<button class="main" data-act="resume-saved">Pokračovat od kroku ${resume.i + 1} z ${p.steps.length}</button>` : ''}
@@ -284,7 +292,7 @@ const canAdvance = () => !S.recheckDue(state, today()) && state.daily?.date === 
 function advanceCard() {
   if (!canAdvance()) return '';
   const next = P.PHASES[state.phase + 1];
-  return `<section class="card next"><h2>Máš splněno na fázi ${next.name}</h2><p>${next.aim} Nemusíš spěchat, zůstat můžeš, jak dlouho chceš.</p>
+  return `<section class="card next"><h2>Máš splněno na fázi ${next.name}</h2><p>${next.aim} ${P.tooHard(state, today()) ? 'Poslední dvě posilování byla těžká, klidně v téhle fázi ještě zůstaň.' : 'Nemusíš spěchat, zůstat můžeš, jak dlouho chceš.'}</p>
     <button class="main" data-act="advance">Přejít na fázi ${next.name}</button></section>`;
 }
 
@@ -709,13 +717,14 @@ const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerC
 
 /** Skryje články, které hledání neodpovídají. Mění jen viditelnost, aby políčko neztratilo kurzor. */
 function filterAdvice() {
-  const words = plain(advice).split(/\s+/).filter(Boolean);
+  // Bez koncové samohlásky najde na začátku slova i jiný pád: „činka“ a „činku“.
+  const words = plain(advice).split(/\s+/).filter(Boolean).map((w) => [w, /^[a-z]{4,}$/.test(w) ? new RegExp(`\\b${w.replace(/[aeiouy]$/, '')}[a-z]{0,3}\\b`) : null]);
   let found = 0;
   for (const s of root.querySelectorAll('[data-topic]')) {
     let here = 0;
     for (const d of s.querySelectorAll('details')) {
       const text = plain(d.textContent);
-      d.hidden = !words.every((w) => text.includes(w));
+      d.hidden = !words.every(([w, stem]) => text.includes(w) || stem?.test(text));
       if (!d.hidden) here += 1;
     }
     s.hidden = !here;
@@ -973,8 +982,17 @@ const ACTIONS = {
     forget(...KEPT);
     // Přísnější odpověď platí i jinde, prázdný telefon ale nic nezakazuje.
     const strict = state.ready ? S.stricter(next, state) : {};
-    const kept = ['bleeding', 'paused'].includes(state.notice) ? { notice: state.notice } : {};
-    commit({ ...next, ...strict, ...(strict.birthDate && P.newBirth(next, strict.birthDate)), ...kept, undo: null, redFlags: S.RED_FLAGS.map((f) => f.id).filter((f) => next.redFlags.includes(f) || state.redFlags.includes(f)), pregnant: next.pregnant || state.pregnant, checked: null, daily: null });
+    const held = ['bleeding', 'paused'].find((n) => [state.notice, next.notice].includes(n));
+    const kept = held ? { notice: held } : {};
+    // Návrat o fázi po potížích platí dál, pokud jde o týž porod. Trvá i po zmizení upozornění.
+    if (state.ready && S.sameBirth(next, state) && (['back', 'bleeding', 'paused'].includes(state.notice) || state.best > state.phase)) {
+      const starts = [next.phaseStart, state.phaseStart].filter(Boolean).sort();
+      Object.assign(kept, { phase: Math.min(next.phase, state.phase), phaseStart: starts.at(-1) ?? null, best: Math.max(next.best, state.best) });
+      if (state.notice === 'back' && !held) kept.notice = 'back';
+    }
+    // Rozsah plošiny v telefonu je novější než v záloze, i když zní „ještě nevím“.
+    if (state.ready) kept.displayMax = state.displayMax;
+    commit({ ...next, ...strict, ...kept, ...(strict.birthDate && P.newBirth({ ...next, ...kept }, strict.birthDate)), undo: null, redFlags: S.RED_FLAGS.map((f) => f.id).filter((f) => next.redFlags.includes(f) || state.redFlags.includes(f)), pregnant: next.pregnant || state.pregnant, checked: null, daily: null });
     tab = 'dnes';
     go(null);
   },

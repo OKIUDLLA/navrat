@@ -119,7 +119,7 @@ export const ARTICLES = [
     ${from(src('10.1136/bjsports-2025-109785', 'kanadská směrnice 2025'))}`],
   ['train', 'Jak těžkou činku vzít', `
     <p>Vyber takovou, se kterou by ti po poslední sérii zbyly ještě asi tři opakování. Poprvé radši lehčí.</p>
-    <p>Když napíšeš dvakrát po sobě Lehké a nic tě nebolí, aplikace nabídne přidat. Přidej buď dvě opakování, nebo o kousek těžší činku, ne obojí.</p>
+    <p>Když napíšeš dvakrát po sobě Lehké a nic tě nebolí, aplikace nabídne přidat. Přidej buď dvě opakování, nebo o kousek těžší činku, ne obojí. Po dvou Těžkých naopak poradí ubrat.</p>
     <p>S činkou vydechuj při námaze a nezadržuj dech.</p>
     ${own}`],
   ['train', 'Multipress po porodu', `
@@ -162,7 +162,7 @@ export const ARTICLES = [
     <p><b>Vitamin D:</b> v Británii doporučují 10 mikrogramů denně na podzim a v zimě. O doplňcích pro sebe i miminko se poraď s lékařem.</p>
     ${from(DIET, web(`${NHS}breastfeeding-and-bottle-feeding/breastfeeding-and-lifestyle/alcohol/`, 'NHS: alkohol při kojení'))}`],
   ['food', 'Návrat na původní váhu', `
-    <p>Trvá to déle, než se píše v časopisech. V americké studii 774 žen měly rok po porodu asi tři čtvrtiny víc než před těhotenstvím (${src('10.1097/AOG.0000000000000565', 'Endres 2015')}). Studie sledovala hlavně ženy s nízkým příjmem, jinde to může být jiné.</p>
+    <p>S hubnutím nespěchej. Trvá to déle, než se píše v časopisech. V americké studii 774 žen měly rok po porodu asi tři čtvrtiny víc než před těhotenstvím (${src('10.1097/AOG.0000000000000565', 'Endres 2015')}). Studie sledovala hlavně ženy s nízkým příjmem, jinde to může být jiné.</p>
     <p>Važ se nejvýš jednou týdně a měř i pas. Když ubýváš rychleji než 0,5 kg týdně, aplikace tě upozorní.</p>
     <p>Jestli tě myšlenky na jídlo nebo váhu trápí každý den, řekni o tom lékaři.</p>`],
   ['food', 'Jak si ušetřit vaření', `

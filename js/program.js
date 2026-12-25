@@ -236,11 +236,20 @@ export function maxDose(id) {
 
 export const FEEL = [['easy', 'Lehké'], ['ok', 'Akorát'], ['hard', 'Těžké']];
 
+/** Poslední dvě posilování v téhle fázi obě s hodnocením feel. Ne při zmírnění po pauze. */
+function lastTwo(state, todayIso, feel) {
+  if (strengthPhase(state, todayIso) < phaseNow(state, todayIso)) return null;
+  const last = (state.log ?? []).filter((l) => l.type === 'strength' && (!state.phaseStart || l.date > state.phaseStart)).slice(-2);
+  return last.length === 2 && daysBetween(last[0].date, last[1].date) < GAP_DAYS && last.every((l) => l.feel === feel) ? last : null;
+}
+
+/** Po dvou těžkých posilováních radí ubrat. Postup neblokuje, ten vždy potvrzuje uživatelka. */
+export const tooHard = (state, todayIso) => Boolean(lastTwo(state, todayIso, 'hard'));
+
 /** Po dvou lehkých posilováních v téhle fázi a bez potíží nabídne přidat, ne při zmírnění po pauze. Sama aplikace nic nezvyšuje. */
 export function canAdd(state, todayIso) {
-  if (strengthPhase(state, todayIso) < phaseNow(state, todayIso)) return false;
-  const last = (state.log ?? []).filter((l) => l.type === 'strength' && (!state.phaseStart || l.date > state.phaseStart)).slice(-2);
-  return last.length === 2 && daysBetween(last[0].date, last[1].date) < GAP_DAYS && !state.notice && !state.pelvic?.length && last.every((l) => l.feel === 'easy' && !trouble(l));
+  const last = lastTwo(state, todayIso, 'easy');
+  return Boolean(last) && !state.notice && !state.pelvic?.length && !last.some(trouble);
 }
 
 /** Splněné podmínky dalšího stupně. Postup vždy potvrzuje uživatelka. */
