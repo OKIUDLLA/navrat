@@ -13,7 +13,7 @@ export const MORE = {
   },
   shoulders: {
     name: 'Kroužení rameny',
-    group: 'release', min: 0, do: ['time', 40],
+    group: 'release', min: 0, do: ['time', 40], half: 'Změň směr',
     steps: ['Polož konečky prstů na ramena.', 'Kresli lokty velké pomalé kruhy dozadu.', 'V polovině změň směr.'],
     feel: 'Mezi lopatkami a v ramenou.',
     avoid: 'Když něco lupne a nebolí to, nevadí. Při bolesti kruhy zmenši.',
@@ -151,7 +151,7 @@ export const MORE = {
   },
   kneelift: {
     name: 'Střídavé zvedání kolen vleže',
-    group: 'core', min: 2, do: ['reps', 8], sides: true, easier: 'heelslide', harder: 'deadbug',
+    group: 'core', min: 2, do: ['reps', 8], strain: true, sides: true, easier: 'heelslide', harder: 'deadbug',
     steps: ['Lehni si, kolena pokrčená, bedra v klidu.', 'S výdechem zvedni jednu nohu, až je koleno nad kyčlí.', 'Pomalu ji polož a vyměň nohy.'],
     feel: 'V podbřišku.',
     avoid: 'Nezvedej obě nohy najednou.',
@@ -288,7 +288,7 @@ export const MORE = {
   },
   ballcircle: {
     name: 'Kroužení pánví na míči',
-    group: 'ball', min: 1, do: ['time', 45], gear: ['ball'], easier: 'kneeroll', swap: 'catcow',
+    group: 'ball', min: 1, do: ['time', 45], half: 'Změň směr', gear: ['ball'], easier: 'kneeroll', swap: 'catcow',
     steps: ['Sedni si doprostřed míče, chodidla široko na zemi.', 'Kresli pánví pomalé kruhy.', 'V polovině změň směr.'],
     feel: 'V bedrech a kyčlích.',
     avoid: 'Měj vedle sebe zeď nebo židli. Tlačí to v hrázi? Cvik vynech.',
@@ -370,7 +370,7 @@ export const MORE = {
   },
   carry: {
     name: 'Nošení váhy v jedné ruce',
-    group: 'weights', min: 2, do: ['time', 30], gear: ['weight'], load: true, easier: 'march', swap: 'march',
+    group: 'weights', min: 2, do: ['time', 30], half: 'Vyměň ruku', gear: ['weight'], load: true, easier: 'march', swap: 'march',
     steps: ['Vezmi váhu do jedné ruky a stoupni si rovně.', 'Pomalu choď a nenechej se stáhnout na stranu.', 'V polovině vyměň ruce.'],
     feel: 'Na boku břicha proti váze.',
     avoid: 'Zvedej ji ze země s pokrčenými koleny a výdechem.',

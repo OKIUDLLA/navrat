@@ -158,9 +158,12 @@ export function plan(state, level, tired, todayIso) {
 
 export const trainedToday = (log, todayIso) => log.some((l) => TRAINING.includes(l.type) && l.date === todayIso);
 
+/** Vteřiny na přípravu před cvikem na čas. Plošina má vlastní pauzy, dech a chůze ji nepotřebují. */
+export const leadIn = (s) => (s.kind === 'time' && !['walk', 'breath'].includes(s.ex) ? 5 : 0);
+
 /** Odhad délky v minutách; opakování počítá 4 s a 20 s na přechod, pánevní dno 10×(10+4) s a 10 rychlých stahů. */
 export function minutes(steps) {
-  const sec = steps.reduce((s, x) => s + (x.sec ?? (x.ex === 'pelvic' ? 160 : x.reps ? x.reps * 4 * (EXERCISES[x.ex].sides ? 2 : 1) + 20 : 20)), 0);
+  const sec = steps.reduce((s, x) => s + leadIn(x) + (x.sec ?? (x.ex === 'pelvic' ? 160 : x.reps ? x.reps * 4 * (EXERCISES[x.ex].sides ? 2 : 1) + 20 : 20)), 0);
   return Math.max(1, Math.round(sec / 60));
 }
 

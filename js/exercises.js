@@ -1,6 +1,6 @@
 // Cviky a jejich nákresy. Póza: head [x,y], lomené čáry těla a případně load (váha v ruce); plátno 160×116, podlaha y=108.
 // group = skupina v seznamu, min = fáze, od které cvik smí být, do = obvyklá dávka, sides = na obě strany,
-// gear = potřebná pomůcka, swap = náhrada bez ní, load = závaží, strain = větší tlak v břiše.
+// half = co udělat v polovině času, gear = potřebná pomůcka, swap = náhrada bez ní, load = závaží, strain = větší tlak v břiše.
 import { MORE } from './moves.js';
 
 const chair = 'M112 58V108M84 84H112M86 84V108';
@@ -60,7 +60,7 @@ export const EXERCISES = {
   },
   march: {
     name: 'Rozchůze na místě',
-    group: 'legs', min: 1, do: ['time', 60], easier: 'walk',
+    group: 'legs', min: 1, do: ['time', 60],
     feel: 'Zadýcháš se jen lehce.',
     steps: ['Pochoduj na místě vedle vypnuté plošiny.', 'Ruce se houpou volně, dech plyne.'],
     avoid: 'Neskákej a nedupej.',
@@ -192,7 +192,7 @@ export const EXERCISES = {
   },
   deadbug: {
     name: 'Brouk na zádech',
-    group: 'core', min: 3, do: ['reps', 6], sides: true, easier: 'kneelift',
+    group: 'core', min: 3, do: ['reps', 6], sides: true, strain: true, easier: 'kneelift',
     feel: 'V podbřišku, záda drží v klidu.',
     steps: ['Lehni si na záda, kolena nad kyčlemi, ruce ke stropu.', 'S výdechem polož patu jedné nohy na zem.', 'Vrať ji a vyměň strany. Bedra zůstávají opřená.'],
     avoid: 'Vyklenuje se břicho do stříšky? Vrať se k podsazení pánve.',

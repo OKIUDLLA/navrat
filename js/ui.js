@@ -279,13 +279,47 @@ function enterStep() {
   if (!s) return finishSession();
   if (s.kind === 'plate') countPlate();
   if (session.type !== 'plate') saveResume({ date: today(), type: session.type, count: session.steps.length, key: stepsKey(session.steps), i: session.i, ms: Date.now() - session.stamp });
+  const lead = P.leadIn(s);
+  session.lead = lead > 0;
+  if (lead) {
+    session.timer = new Countdown(lead, (left, done) => showTime(left, done), work);
+    render();
+    focusTitle();
+    say(`${leadText(s)}: ${EXERCISES[s.ex].name}`);
+    session.timer.start();
+    return undefined;
+  }
+  return work();
+}
+
+const leadText = (s) => (s.side === 2 ? 'Vyměň stranu' : 'Připrav se');
+
+function showTime(left, done) {
+  const el = root.querySelector('.clock');
+  if (el) el.textContent = fmt(left);
+  root.querySelector('.fill')?.style.setProperty('width', `${done * 100}%`);
+}
+
+/** Samotný cvik, po přípravě nebo hned. */
+function work() {
+  session.timer?.stop();
+  session.timer = null;
+  session.lead = false;
+  const s = session.steps[session.i];
   if (s.sec) {
+    const { half } = EXERCISES[s.ex] ?? {};
+    let halved = false;
     let lastBeep = null;
     let warned = false;
     session.timer = new Countdown(s.sec, (left, done) => {
-      const el = root.querySelector('.clock');
-      if (el) el.textContent = fmt(left);
-      root.querySelector('.fill')?.style.setProperty('width', `${done * 100}%`);
+      showTime(left, done);
+      if (half && !halved && done >= 0.5) {
+        halved = true;
+        signal('work', state.sound);
+        say(half);
+        const sub = root.querySelector('.sub');
+        if (sub) sub.textContent = half;
+      }
       if (left <= 3 && left > 0 && left !== lastBeep) { lastBeep = left; signal('tick', state.sound); }
       if (left === 10 && s.sec >= 60 && !warned) { warned = true; say('Zbývá 10 vteřin'); }
     }, stepDone);
@@ -366,6 +400,12 @@ function screenSession() {
     return `<div class="session"><div class="top">${top}</div><h1>Vypni plošinu</h1><p>Slez pomalu, přidržuj se. Chvíli stůj na zemi, může tě brnět v nohou.</p><p>Plošinu odpoj ze zásuvky.</p>
       ${foot('<button class="main" data-act="next">Je vypnutá</button>')}</div>`;
   }
+  if (session.lead) {
+    const e = EXERCISES[s.ex];
+    return `<div class="session" data-running="${view.paused ? 'false' : 'true'}"><div class="top">${top}</div>${figure(s.ex)}<h1>${e.name}</h1><p class="sub">${leadText(s)}</p>
+      <div class="clock" role="timer">${fmt(Math.ceil(session.timer.left / 1000))}</div>${wave}<ul class="tips">${e.steps.map((x) => `<li>${x}</li>`).join('')}</ul><p class="avoid">${e.avoid}</p>
+      ${foot(`<button class="main" data-act="pause">${view.paused ? 'Pokračovat' : 'Pozastavit'}</button><button class="quiet" data-act="work">Začít hned</button>`)}</div>`;
+  }
   const rest = s.kind === 'rest';
   const paused = view.paused;
   const ex = EXERCISES[rest ? s.next : s.ex];
@@ -378,6 +418,7 @@ function screenSession() {
   else if (s.ex === 'pelvic') sub = '10 dlouhých stahů, potom 10 rychlých';
   else if (s.kind === 'reps') sub = [`${s.reps} opakování${ex.sides ? ' na každou stranu' : ''}`, ...series(s)].join(', ');
   else sub = [...(s.side ? [s.side === 1 ? 'první strana' : 'druhá strana'] : []), ...series(s)].join(', ');
+  if (ex.half && s.sec && session.timer?.left <= s.sec * 500) sub = ex.half;
   const timer = s.sec ? `<div class="clock" role="timer">${fmt(Math.ceil((session.timer?.left ?? s.sec * 1000) / 1000))}</div>${wave}` : `<div class="clock">${s.reps}×</div>`;
   return `<div class="session ${s.kind}" data-running="${paused ? 'false' : 'true'}"><div class="top">${top}</div>${figure(rest ? s.next : s.ex)}
     <h1>${title}</h1><p class="sub">${sub}</p>${timer}
@@ -616,6 +657,10 @@ const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, re
 const glue = (t) => t.replace(/([\s>(])([aikosuvz]) /gi, '$1$2\u00a0');
 const nbsp = (html) => html.replace(/>[^<]+/g, (t) => glue(glue(t)));
 
+let drawnOn = null; // den, pro který obrazovka platí
+let dirty = false; // rozepsaný formulář, hledání nebo otevřený článek
+let touched = false; // už do aplikace něco klepla
+
 function render() {
   if (!state.ready && !view) view = setupView();
   const dark = ['session', 'end'].includes(view?.name);
@@ -624,6 +669,9 @@ function render() {
     <main tabindex="-1">${view ? VIEWS[view.name]() : TABS[tab][1]()}</main>
     ${view ? '' : `<nav aria-label="Hlavní">${Object.entries(TABS).map(([id, [l]]) => `<button data-act="tab" data-id="${id}" ${id === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('')}</nav>`}`);
   window.scrollTo(0, 0);
+  drawnOn = today();
+  dirty = false;
+  if (advice && !view && tab === 'info') filterAdvice();
 }
 
 /** Po změně obrazovky začne odečítač i klávesnice u nadpisu. */
@@ -674,6 +722,7 @@ const ACTIONS = {
   start: () => startSession(),
   'resume-saved': () => { const p = currentPlan(); startSession(savedStep(p) ?? undefined, p); },
   next: () => { unlockSound(); nextStep(); },
+  work: () => { unlockSound(); work(); },
   done: () => { unlockSound(); stepDone(); },
   more: () => session.timer?.add(30),
   'sound-test': () => { unlockSound(); signal('work', true); },
@@ -706,11 +755,14 @@ const ACTIONS = {
 };
 
 root.addEventListener('click', (e) => {
+  touched = true;
+  if (e.target.closest('summary')) dirty = true;
   const el = e.target.closest('button[data-act]');
   if (el && !el.disabled) ACTIONS[el.dataset.act]?.(el);
 });
 
 root.addEventListener('input', (e) => {
+  dirty = true;
   if (e.target.dataset.act === 'advice') { advice = e.target.value; filterAdvice(); }
 });
 
@@ -792,12 +844,14 @@ root.addEventListener('submit', (e) => {
 // Při odchodu z aplikace se čas zastaví. Výjimka je chůze: telefon bývá v kapse.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    refresh();
     if (session && session.steps[session.i]?.ex !== 'walk') togglePause(true);
   } else {
     followTextSize();
     updates?.update().catch(() => {});
     if (view?.name === 'session') keepAwake(true);
-    else if (!view) render();
+    // Jen po změně dne. Jinak by zmizely zaškrtnuté odpovědi i rozečtený článek.
+    else if (!view && drawnOn !== today()) render();
   }
 });
 
@@ -818,9 +872,13 @@ followTextSize();
 render();
 navigator.storage?.persist?.().catch(() => {});
 let updates = null;
+let newVersion = false;
+/** Nová verze se načte hned po otevření, později až na pozadí. Nikdy uprostřed cvičení, dotazníku rozepsaného formuláře nebo rozečteného článku. */
+function refresh() {
+  if (newVersion && !view && (!touched || (document.hidden && !dirty))) location.reload();
+}
 if ('serviceWorker' in navigator) {
   const had = navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then((r) => { updates = r; }).catch(() => {});
-  // Nová verze se načte sama, ale nikdy uprostřed cvičení nebo dotazníku.
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !view) location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { newVersion = Boolean(had); refresh(); });
 }
