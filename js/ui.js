@@ -21,6 +21,7 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const fmt = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 const czDate = (iso) => S.toDate(iso).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
 const plural = (n, one, few, many) => `${n} ${n === 1 ? one : n >= 2 && n <= 4 ? few : many}`;
+const mins = (n) => plural(n, 'minuta', 'minuty', 'minut');
 const kg = (n) => n.toLocaleString('cs-CZ', { maximumFractionDigits: 1 });
 
 function commit(patch) {
@@ -40,8 +41,12 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
 /** Ikona na ploše má na iPhonu vlastní úložiště, proto se přidává před dotazníkem. */
 const installHint = () => (standalone ? '' : `<div class="note"><p><b>Nejdřív si aplikaci přidej na plochu.</b> ${ios
-    ? 'V Safari klepni na Sdílet a vyber Přidat na plochu. Potom ji otevři z nové ikony a vyplň otázky až tam, jinak se odpovědi nepřenesou.'
-    : 'V Chromu otevři nabídku ⋮ a vyber Přidat na plochu nebo Instalovat aplikaci. Potom ji otevři z nové ikony.'}</p></div>`);
+    ? `Pokud ses sem dostala z odkazu ve zprávě, otevři stránku nejdřív v Safari. Potom:</p>
+    <ol><li>Klepni na Sdílet, čtvereček se šipkou nahoru. Když ho nevidíš, otevři nejdřív nabídku v řádku s adresou.</li>
+    <li>Sjeď dolů a vyber Přidat na plochu. Když tam není, klepni úplně dole na Upravit akce a přidej ji.</li>
+    <li>Volbu Otevřít jako webovou aplikaci nech zapnutou a klepni na Přidat.</li>
+    <li>Otevři aplikaci z nové ikony a otázky vyplň až tam. Odsud se odpovědi nepřenesou.</li></ol>`
+    : 'V Chromu otevři nabídku ⋮ a vyber Přidat na plochu nebo Instalovat aplikaci. Potom ji otevři z nové ikony.</p>'}</div>`);
 
 const STEPS = [
   {
@@ -65,7 +70,7 @@ const STEPS = [
   {
     title: 'Hojení a souhlas',
     body: (d) => `<p>Zaškrtni jen to, co opravdu platí.</p><div class="checks">
-      <label class="check"><input type="checkbox" name="healed" ${d.healed ? 'checked' : ''}><span>Rána je zhojená a krvácení po námaze nesílí</span></label>
+      <label class="check"><input type="checkbox" name="healed" ${d.healed ? 'checked' : ''}><span>Ránu mám zhojenou, nebo jsem žádnou neměla, a krvácení po námaze nesílí</span></label>
       <label class="check"><input type="checkbox" name="clearance" ${d.clearance ? 'checked' : ''}><span>Lékař nebo fyzioterapeut souhlasí, že můžu cvičit</span></label>
       <label class="check"><input type="checkbox" name="plateClearance" ${d.plateClearance ? 'checked' : ''}><span>Ví i o vibrační plošině a souhlasí s ní</span></label></div>`,
     read: (f) => ({ healed: f.has('healed'), clearance: f.has('clearance'), plateClearance: f.has('plateClearance') }),
@@ -95,10 +100,15 @@ const STEPS = [
   },
 ];
 
+/** Uvítání patří jen k prvnímu vyplnění, při úpravě odpovědí se začíná rovnou otázkou. */
+const firstStep = () => (state.ready ? 1 : 0);
+
 function screenSetup() {
   const st = STEPS[view.step];
+  const n = view.step + 1 - firstStep();
+  const of = STEPS.length - firstStep();
   return `<form class="page setup" data-form="setup">
-    <progress max="${STEPS.length}" value="${view.step + 1}" aria-label="Krok ${view.step + 1} z ${STEPS.length}"></progress>
+    <progress max="${of}" value="${n}" aria-label="Krok ${n} z ${of}"></progress>
     <h1>${st.title}</h1>${st.body(view.draft)}
     <div class="row">${view.step || state.ready ? '<button type="button" class="quiet" data-act="setup-back">Zpět</button>' : ''}
     <button class="main">${view.step === STEPS.length - 1 ? 'Uložit a zobrazit výsledek' : 'Pokračovat'}</button></div>
@@ -120,11 +130,15 @@ const screenBrowse = () => screenMoves()
   .replace('</h1>', '</h1><p class="note">Zatím jen na prohlížení. Cvičit začni, až dokončíš otázky, aplikace pak vybere, co je pro tebe bezpečné.</p><button class="quiet" data-act="sound-test">Vyzkoušet zvuk</button>')
   .replace(/<\/div>$/, '<button class="main stay" data-act="close">Zpět k otázkám</button></div>');
 
-const screenSpeed = () => `<form class="page setup" data-form="speed"><h1>${STEPS.at(-1).title}</h1>${STEPS.at(-1).body(state)}
+/** Úprava jediné odpovědi. Termín celé zdravotní kontroly se tím neposouvá, na ostatní se neptala. */
+const CONSENT = STEPS.findIndex((x) => x.title === 'Hojení a souhlas');
+const DOCTOR = STEPS.findIndex((x) => x.title === 'Zdraví, které má znát lékař');
+const SPEED = STEPS.length - 1;
+const screenOne = () => `<form class="page setup" data-form="one"><h1>${STEPS[view.step].title}</h1>${STEPS[view.step].body(state)}
   <div class="row"><button type="button" class="quiet" data-act="close">Zpět</button><button class="main">Uložit</button></div></form>`;
 
 function openSetup() {
-  go('setup', { step: 0, draft: { ...state, redFlags: [] } });
+  go('setup', { step: firstStep(), draft: { ...state, redFlags: [] } });
 }
 
 /* ---------- Dnes ---------- */
@@ -147,8 +161,9 @@ function stopScreen(ids) {
   const items = S.RED_FLAGS.filter((f) => ids.includes(f.id));
   return `<div class="page stop"><h1>${urgent ? 'Necvič a volej 155' : 'Necvič a ještě dnes volej lékaře'}</h1>
     <ul>${items.map((i) => `<li>${i.label}</li>`).join('')}</ul>
-    <p>${urgent ? 'Řekni, že jsi po porodu, a uveď kdy. Nezůstávej sama a neřiď auto.' : 'Zavolej gynekologovi, porodnici nebo praktikovi. Když se nedovoláš nebo se to zhoršuje, jeď na pohotovost.'}</p>
-    <a class="main danger" href="tel:155">Volat 155</a>
+    <p>${urgent ? 'Řekni, že jsi po porodu, a uveď kdy. Nezůstávej sama a neřiď auto.' : 'Zavolej gynekologovi, porodnici nebo praktikovi. Když se nedovoláš, jeď na pohotovost.'}</p>
+    ${urgent ? '' : '<p>Volej 155, když se přidá dušnost, bolest na hrudi, mdloba nebo zmatenost, nebo když se to rychle zhoršuje.</p>'}
+    <a class="main ${urgent ? 'danger' : 'plain'}" href="tel:155">Volat 155</a>
     ${ids.includes('mind') ? '<a class="main plain" href="tel:116123">Linka první psychické pomoci 116 123</a>' : ''}
     <button class="quiet" data-act="setup">Lékař mě zkontroloval, projít otázky znovu</button></div>`;
 }
@@ -166,8 +181,10 @@ function screenToday() {
   const head = `<header class="hero"><p>${plural(ev.weeks, 'týden', 'týdny', 'týdnů')} od porodu</p>
     <h1>${P.PHASES[phase].name}</h1><p>${P.PHASES[phase].aim}</p></header>`;
   const daily = state.daily?.date === t ? state.daily.answers : null;
+  const missing = missingCard(ev);
   return `<div class="page">${head}
     ${state.notice ? `<p class="note">${NOTICE[state.notice]}</p>` : ''}
+    ${missing}
     ${S.recheckDue(state, t) ? recheckCard() : daily ? planCard(ev, daily) : dailyForm()}
     ${advanceCard(ev)}
     ${gearCard(ev)}
@@ -176,9 +193,18 @@ function screenToday() {
     ${habits(t)}
     ${backupCard(t)}
     <section class="status"><h2>${LEVEL_TEXT[ev.level][0]}</h2><p>${LEVEL_TEXT[ev.level][1]}</p>
-      ${ev.reasons.length ? `<ul>${ev.reasons.map((r) => `<li>${r}</li>`).join('')}</ul>` : ''}
-      ${state.displayMax ? '' : '<button class="quiet" data-act="speed">Doplnit rychlost plošiny</button>'}
+      ${ev.reasons.length && !missing ? `<ul>${ev.reasons.map((r) => `<li>${r}</li>`).join('')}</ul>` : ''}
+      ${state.displayMax ? '' : `<button class="quiet" data-act="one" data-step="${SPEED}">Doplnit rychlost plošiny</button>`}
       <button class="quiet" data-act="setup">Změnit zdravotní odpovědi</button></section></div>`;
+}
+
+/** Doba hojení už uplynula, ale něco ještě brání tréninku. Dřív se karta neukazuje, aby nepobízela. */
+function missingCard(ev) {
+  if (ev.level !== 'light' || !(ev.weeks >= (S.MIN_WEEKS[state.birthType] ?? S.MIN_WEEKS.cesarean))) return '';
+  return `<section class="card missing"><h2>Co ti chybí k tréninku</h2><ul>${ev.reasons.map((r) => `<li>${r}</li>`).join('')}</ul>
+    <p>Do té doby máš klidný režim. Až se to změní, uprav odpověď a program se otevře.</p>
+    ${state.healed && state.clearance ? '' : `<button class="main" data-act="one" data-step="${CONSENT}">Upravit hojení a souhlas</button>`}
+    ${state.doctorFirst.length ? `<button class="quiet" data-act="one" data-step="${DOCTOR}">Upravit zdravotní potíže</button>` : ''}</section>`;
 }
 
 /** Jednou za čtyři týdny před cvičením. Odpovědi z dotazníku by jinak platily navždy. */
@@ -215,7 +241,7 @@ function planCard(ev, answers) {
   const resume = done ? null : savedStep(p);
   return `<section class="card plan">${figure(p.steps.find((s) => s.kind === 'plate')?.ex ?? p.steps.find((s) => s.ex && s.ex !== 'breath').ex)}
     <h2>${PLAN_TITLE[p.type]}</h2>
-    <p class="facts">${P.minutes(p.steps)} minut${p.dose ? `, z toho na plošině ${p.dose.sets}× 1 minuta na stupeň ${p.dose.level} z ${state.displayMax}` : p.variant === undefined ? '' : `, sestava ${'ABC'[p.variant]} ze tří`}</p>
+    <p class="facts">${mins(P.minutes(p.steps))}${p.dose ? `, z toho na plošině ${p.dose.sets}× 1 minuta na stupeň ${p.dose.level} z ${state.displayMax}` : p.variant === undefined ? '' : `, sestava ${'ABC'[p.variant]} ze tří`}</p>
     ${p.ease ? `<p>${p.ease}</p>` : ''}${p.why ? `<p>${p.why}</p>` : ''}
     ${p.type === 'strength' && !p.ease && P.canAdd(state) ? '<p>Poslední dvě posilování byla lehká. Jestli chceš, přidej dvě opakování nebo o kousek těžší činku.</p>' : ''}
     <p class="small">${names.join(', ')}</p>
@@ -254,7 +280,7 @@ function habits(t) {
   return `<section class="habits"><div><h2>Pánevní dno</h2><p>Dnes ${n} ze 3 krátkých tréninků</p>
       <div class="row"><button class="chip" data-act="pelvic" ${n >= 3 ? 'disabled' : ''}>Mám hotovo</button>
       ${n ? '<button class="chip ghosted" data-act="pelvic-undo">Vrátit</button>' : ''}<button class="chip ghosted" data-act="show" data-id="pelvic">Jak na to</button></div></div>
-    <div><h2>Chůze</h2><p>Dnes ${walked} minut</p><div class="row">${[10, 15, 30].map((m) => `<button class="chip" data-act="walk" data-min="${m}">+${m} min</button>`).join('')}
+    <div><h2>Chůze</h2><p>Dnes ${mins(walked)}</p><div class="row">${[10, 15, 30].map((m) => `<button class="chip" data-act="walk" data-min="${m}">+${m} min</button>`).join('')}
       ${walked ? '<button class="chip ghosted" data-act="walk-undo">Vrátit</button>' : ''}</div></div></section>`;
 }
 
@@ -378,7 +404,7 @@ function say(text) { document.getElementById('live').textContent = text; }
 function announce(s) {
   if (!s.sec) return root.querySelector('h1').textContent;
   const name = EXERCISES[s.kind === 'rest' ? s.next : s.ex].name;
-  const time = s.sec >= 60 ? plural(Math.round(s.sec / 60), 'minuta', 'minuty', 'minut') : `${s.sec} vteřin`;
+  const time = s.sec >= 60 ? mins(Math.round(s.sec / 60)) : `${s.sec} vteřin`;
   return s.kind === 'rest' ? `Pauza, zastav plošinu. Další bude ${name}.` : `${name}, ${time}${s.level ? `, stupeň ${s.level}` : ''}${s.side === 2 ? ', druhá strana' : ''}.`;
 }
 
@@ -529,7 +555,7 @@ function setList() {
   return `<div class="filter" role="group" aria-label="Co potřebuješ">${[[null, 'Všechno'], ...NEEDS].map(([id, l]) => `
     <button class="chip ${id === libNeed ? '' : 'ghosted'}" data-act="need" data-id="${id ?? ''}" aria-pressed="${id === libNeed}">${l}</button>`).join('')}</div>
     <div class="sets">${list.map((s) => { const p = setPlan(s); return `<button data-act="set" data-id="${s.id}">${figure(s.key)}<span><b>${s.name}</b>${s.about}
-      <small>${p.steps.length ? `${plural(P.minutes(p.steps), 'minuta', 'minuty', 'minut')}, ` : ''}${s.type === 'strength' ? 'posilování' : 'uvolnění'}${p.later ? '. Teď ne' : ''}</small></span></button>`; }).join('')}</div>`;
+      <small>${p.steps.length ? `${mins(P.minutes(p.steps))}, ` : ''}${s.type === 'strength' ? 'posilování' : 'uvolnění'}${p.later ? '. Teď ne' : ''}</small></span></button>`; }).join('')}</div>`;
 }
 
 function screenSet() {
@@ -541,7 +567,7 @@ function screenSet() {
     return `<button data-act="show" data-id="${id}">${figure(id)}<span>${EXERCISES[id].name}</span><small>${sets > 1 ? `${sets}× ` : ''}${doseText({ ...EXERCISES[id], do: [p.steps.find((s) => s.ex === id).kind, p.steps.find((s) => s.ex === id).sec ?? p.steps.find((s) => s.ex === id).reps] })}</small></button>`;
   });
   return `<div class="page"><h1>${set.name}</h1><p>${set.about}</p>
-    ${p.steps.length ? `<p class="facts">${plural(P.minutes(p.steps), 'minuta', 'minuty', 'minut')}, ${set.type === 'strength' ? 'počítá se místo dnešního tréninku' : 'jemné uvolnění navíc'}</p>` : ''}
+    ${p.steps.length ? `<p class="facts">${mins(P.minutes(p.steps))}, ${set.type === 'strength' ? 'počítá se místo dnešního tréninku' : 'jemné uvolnění navíc'}</p>` : ''}
     ${p.why ? `<p class="note"><b>Teď ne.</b> ${p.why}</p>` : `${saved ? `<button class="main" data-act="set-resume" data-id="${set.id}">Pokračovat od kroku ${saved.i + 1} z ${p.steps.length}</button>` : ''}
       <button class="${saved ? 'quiet' : 'main'}" data-act="set-start" data-id="${set.id}">${saved ? 'Začít od začátku' : 'Začít'}</button>`}
     <section class="moves">${rows.join('')}</section><button class="quiet" data-act="close">Zpět</button></div>`;
@@ -565,7 +591,7 @@ function showFilter() {
   }
 }
 
-const doseText = (e) => (e.do[0] === 'time' ? (e.do[1] < 60 ? `${e.do[1]} vteřin` : plural(Math.round(e.do[1] / 60), 'minuta', 'minuty', 'minut')) : `${e.do[1]} opakování`) + (e.sides ? ' na každou stranu' : '');
+const doseText = (e) => (e.do[0] === 'time' ? (e.do[1] < 60 ? `${e.do[1]} vteřin` : mins(Math.round(e.do[1] / 60))) : `${e.do[1]} opakování`) + (e.sides ? ' na každou stranu' : '');
 
 function screenMove() {
   const e = EXERCISES[view.id];
@@ -610,7 +636,7 @@ function screenProgress() {
   };
   const names = { plate: 'plošina', strength: 'posilování', walk: 'chůze', light: 'klidný režim', mobility: 'uvolnění', none: 'volno' };
   return `<div class="page"><h1>Pokrok</h1>
-    <section><h2>Posledních 7 dní</h2>${light ? `<p>Ve fázi hojení se nic nehoní. Pohyb: ${w.minutes} minut.</p>` : `
+    <section><h2>Posledních 7 dní</h2>${light ? `<p>Ve fázi hojení se nic nehoní. Pohyb: ${mins(w.minutes)}.</p>` : `
       <p class="big">${w.minutes} <span>ze 120 minut pohybu</span></p><progress max="120" value="${Math.min(120, w.minutes)}" aria-label="Minuty pohybu"></progress>
       <p>Aktivní dny: ${w.days}, cíl jsou aspoň 4. Počítá se svižná chůze a posilování. Čas na plošině ne, ten je navíc: ${w.plate} ze 3.</p>`}</section>
     <section><h2>Poslední čtyři týdny</h2><div class="month" role="img" aria-label="Počet dní s pohybem: ${days.filter((d) => kind(d) !== 'none').length} z 28">${days.map((d) => `<i class="${kind(d)}"></i>`).join('')}</div>
@@ -696,7 +722,7 @@ function screenImport() {
 /* ---------- Vykreslení a události ---------- */
 
 const TABS = { dnes: ['Dnes', screenToday], cviky: ['Cvičení', screenMoves], pokrok: ['Pokrok', screenProgress], info: ['Rady', screenInfo] };
-const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, set: screenSet, physio: screenPhysio, wipe: screenWipe, import: screenImport };
+const VIEWS = { setup: screenSetup, browse: screenBrowse, one: screenOne, red: screenRed, session: screenSession, end: screenEnd, after: screenAfter, move: screenMove, set: screenSet, physio: screenPhysio, wipe: screenWipe, import: screenImport };
 
 /** Jednopísmenné předložky a spojky nezůstanou na konci řádku. Mění jen text mezi značkami.
  * Dvakrát kvůli dvojicím („a s“); lookbehind by na iOS před 16.4 shodil celou aplikaci. */
@@ -804,8 +830,8 @@ const ACTIONS = {
   },
   setup: openSetup,
   browse: () => { keepDraft(); go('browse', { back: view }); },
-  speed: () => go('speed'),
-  'setup-back': () => { keepDraft(); if (view.step) { view.step -= 1; render(); focusTitle(); } else go(null); },
+  one: (el) => go('one', { step: +el.dataset.step }),
+  'setup-back': () => { keepDraft(); if (view.step > firstStep()) { view.step -= 1; render(); focusTitle(); } else go(null); },
   red: () => { togglePause(true); go('red', { back: view }); },
   close: () => { const { back: b, y } = view; go(b?.name ?? null, { ...b, paused: true }, 'back'); if (y) window.scrollTo(0, y); },
   demo: (el) => {
@@ -910,7 +936,12 @@ const FORMS = {
       go('setup', view);
     }
   },
-  speed: (form) => { commit(STEPS.at(-1).read(new FormData(form))); go(null); },
+  one: (form) => {
+    const a = STEPS[view.step].read(new FormData(form));
+    const solved = (state.notice === 'bleeding' && a.healed) || (state.notice === 'paused' && a.plateClearance);
+    commit({ ...a, ...(solved && { notice: null }) });
+    go(null);
+  },
   daily: (form) => { const a = picked(form, 'daily'); const t = today(); commit({ ...P.lateFeedback(state, a, t), daily: { date: t, answers: a } }); render(); focusTitle(); },
   red: (form) => {
     const ids = picked(form, 'red');
