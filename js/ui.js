@@ -1115,7 +1115,7 @@ function followTextSize() {
   probe.remove();
   const pct = Math.min(200, Math.max(100, (px / 17) * 100));
   document.documentElement.style.fontSize = `${pct}%`;
-  document.documentElement.classList.toggle('large', pct >= 135);
+  document.documentElement.classList.toggle('large', pct >= (innerHeight < 600 ? 110 : innerHeight < 800 ? 118 : 135));
 }
 
 followTextSize();

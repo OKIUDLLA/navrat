@@ -17,7 +17,7 @@ export const TIPS = [
   T('Až bude někdo chtít pomoct, řekni si o hotové jídlo.'),
   T('Dnes to nejde? Nevadí. Program na tebe počká a nic se nemaže.'),
   T('Před zakašláním nebo kýchnutím krátce stáhni pánevní dno.'),
-  T('Autosedačku nos těsně u těla a střídej ruce.'),
+  T('Autosedačku drž oběma rukama před sebou, ne na boku, nebo ji dej na podvozek kočárku.', 'train'),
   T('Na záchodě si dej pod nohy stoličku a netlač.'),
   T('Mražená zelenina se počítá stejně jako čerstvá.'),
   T('Uvař dneska dvojnásobek a půlku dej do mrazáku.'),

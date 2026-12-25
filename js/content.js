@@ -61,7 +61,8 @@ export const ARTICLES = [
   ['body', 'Jak poznat, že je toho moc', `
     <p>Přestaň a uber, když se při cvičení nebo do druhého dne objeví:</p>
     <ul><li>bolest,</li><li>únik moči,</li><li>tíha nebo tlak v pochvě,</li><li>břicho vyklenuté uprostřed do stříšky,</li><li>silnější krvácení.</li></ul>
-    <p>Cvik, který to způsobil, nedokončuj a přeskoč ho tlačítkem Hotovo nebo Další. Po cvičení to zapiš do aplikace. Bolest, únik, tíhu a silnější krvácení můžeš zapsat i další ráno. Příští trénink se podle toho upraví sám.</p>
+    <p><b>Vyklenuje se jen břicho?</b> Cvik nedokončuj, přeskoč ho tlačítkem Hotovo nebo Další a příště vezmi lehčí.</p>
+    <p><b>Při ostatních potížích</b> klepni na Ukončit cvičení a zapiš je. Při silnějším krvácení zavolej gynekologovi. Bolest, únik a tíhu prober s lékařem nebo fyzioterapeutem. Zapsat je můžeš i další ráno, příští trénink se podle toho upraví sám.</p>
     ${from(GLOS)}`],
   ['body', 'Jizva po císařském řezu', `
     <p>Prvních 6 týdnů nezvedej nic těžšího než miminko. Mezi 6. a 12. týdnem přidávej postupně.</p>
@@ -100,7 +101,7 @@ export const ARTICLES = [
     <p>Svižná chůze s kočárkem je plnohodnotný pohyb. Zapiš si ji na obrazovce Dnes.</p>
     ${from(FIT, DEVON)}`],
   ['care', 'Nošení a autosedačka', `
-    <p>Miminko nos před sebou, ne posazené na boku. Autosedačku drž těsně u těla, střídej ruce a nenos ji daleko.</p>
+    <p>Miminko nos před sebou, ne posazené na boku. Autosedačku s miminkem drž oběma rukama před sebou, ne na boku, nebo ji dej na podvozek kočárku. Prvních 6 týdnů po císařském řezu ať ji nosí někdo jiný.</p>
     <p>Nosítko nebo šátek má dobře sedět a váhu rozložit na obě ramena. Cítíš tíhu v pánvi? Odlož ho a odpočiň si vleže.</p>
     <p>V nosítku necvič a nikdy s ním nestoupej na plošinu.</p>
     ${from(GLOS, BODY)}`],

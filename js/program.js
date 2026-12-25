@@ -336,10 +336,17 @@ export function weightTrend(weights, todayIso) {
   return (pts.reduce((a, p) => a + (p.x - mx) * (p.y - my), 0) / den) * 7;
 }
 
-const best120 = (log) => log.some((l) => {
-  const sum = log.filter((x) => ['walk', 'strength'].includes(x.type) && daysBetween(x.date, l.date) >= 0 && daysBetween(x.date, l.date) < 7).reduce((s, x) => s + x.min, 0);
-  return sum >= 120;
-});
+/** Sečte nejdřív dny, aby se dlouhý deník neprocházel znovu pro každý záznam. */
+function best120(log) {
+  const by = {};
+  for (const l of log) if (['walk', 'strength'].includes(l.type)) by[l.date] = (by[l.date] ?? 0) + l.min;
+  const days = Object.keys(by).sort();
+  return days.some((end, i) => {
+    let sum = 0;
+    for (let j = i; j >= 0 && daysBetween(days[j], end) < 7; j--) sum += by[days[j]];
+    return sum >= 120;
+  });
+}
 
 /** Milníky. Jednou dosažený nezmizí ani po návratu o fázi zpět, vynechané dny nic neodebírají. */
 export function milestones(state) {

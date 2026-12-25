@@ -195,7 +195,7 @@ export const EXERCISES = {
     name: 'Brouk na zádech',
     group: 'core', min: 3, do: ['reps', 6], sides: true, strain: true, easier: 'kneelift',
     feel: 'V podbřišku, záda drží v klidu.',
-    steps: ['Lehni si na záda, kolena nad kyčlemi, ruce ke stropu.', 'S výdechem polož patu jedné nohy na zem.', 'Vrať ji a vyměň strany. Bedra zůstávají opřená.'],
+    steps: ['Lehni si na záda a po jedné zvedni nohy, až jsou kolena nad kyčlemi. Ruce ke stropu.', 'S výdechem polož patu jedné nohy na zem.', 'Vrať ji a vyměň strany. Bedra zůstávají opřená. Nakonec polož nohy zase po jedné.'],
     avoid: 'Vyklenuje se břicho do stříšky? Vrať se k podsazení pánve.',
     poses: [{ head: [32, 98], lines: [[[45, 103], [82, 104]], [[82, 104], [84, 78], [108, 77], [111, 69]], [[82, 104], [106, 90], [120, 106]], [[48, 102], [49, 84], [50, 66]]] }],
   },

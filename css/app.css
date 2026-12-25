@@ -192,6 +192,15 @@ nav [aria-current]::before { content: ''; position: absolute; inset: 0 0 auto; h
 @keyframes flow { to { translate: -40px 0; } }
 @media (prefers-reduced-motion: reduce) { .wave path { animation: none; } }
 @media (max-height: 700px) { .session .figure { max-height: 7rem; } .clock { font-size: min(4.25rem, 27vw); } }
+/* Telefon našířku: čas nesmí zmizet pod tlačítky. */
+@media (max-height: 480px) {
+  .session { padding-top: calc(.5rem + env(safe-area-inset-top)); }
+  .session .top { margin-bottom: .25rem; }
+  .session .demo { display: none; }
+  .session h1 { font-size: 1.5rem; margin-top: .25rem; }
+  .session :is(.top, h1, .clock) { order: -1; }
+  .clock { font-size: 3.25rem; }
+}
 
 p, li { overflow-wrap: break-word; }
 .large p, .large li { hyphens: auto; }
