@@ -236,11 +236,11 @@ export function maxDose(id) {
 
 export const FEEL = [['easy', 'Lehké'], ['ok', 'Akorát'], ['hard', 'Těžké']];
 
-/** Poslední dvě posilování v téhle fázi obě s hodnocením feel. Ne při zmírnění po pauze. */
+/** Poslední dvě posilování v téhle fázi obě s hodnocením feel. Hodnocení z doby před pauzou neplatí. */
 function lastTwo(state, todayIso, feel) {
   if (strengthPhase(state, todayIso) < phaseNow(state, todayIso)) return null;
   const last = (state.log ?? []).filter((l) => l.type === 'strength' && (!state.phaseStart || l.date > state.phaseStart)).slice(-2);
-  return last.length === 2 && daysBetween(last[0].date, last[1].date) < GAP_DAYS && last.every((l) => l.feel === feel) ? last : null;
+  return last.length === 2 && daysBetween(last[0].date, last[1].date) < GAP_DAYS && daysBetween(last[1].date, todayIso) < GAP_DAYS && last.every((l) => l.feel === feel) ? last : null;
 }
 
 /** Po dvou těžkých posilováních radí ubrat. Postup neblokuje, ten vždy potvrzuje uživatelka. */
