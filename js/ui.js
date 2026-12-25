@@ -4,6 +4,7 @@ import { EXERCISES, GEAR, GROUPS, blockReason, figure } from './exercises.js';
 import { NEEDS, SETS, build, setReason } from './workouts.js';
 import { ARTICLES, TOPICS } from './content.js';
 import { WEEKDAYS, ics } from './reminder.js';
+import { calm, play, stop } from './motion.js';
 import { FOODS, tipOf } from './tips.js';
 import { EMPTY, load, loadResume, normalize, save, saveResume, wipe } from './store.js';
 import { Countdown, keepAwake, signal, unlockSound } from './timer.js';
@@ -205,7 +206,7 @@ function planCard(ev, answers) {
       <button class="quiet" data-act="recheck">Změnilo se to</button><button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
   }
   if (P.trainedToday(state.log, today())) {
-    return `<section class="card"><h2>Dnes máš odcvičeno</h2>${freshNote()}<p>Sval sílí při odpočinku. Jestli máš chuť na víc, jdi se projít.</p>
+    return `<section class="card finished"><svg class="tick" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21"/><path d="M14 25l7 7 14-15"/></svg><h2>Dnes máš odcvičeno</h2>${freshNote()}<p>Sval sílí při odpočinku. Jestli máš chuť na víc, jdi se projít.</p>
       <button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
   }
   const done = state.log.some((l) => l.date === today() && l.type === p.type);
@@ -230,7 +231,7 @@ const savedStep = (p) => loadResume(today(), p.type, p.steps.length, stepsKey(p.
 const needs = () => `<section><h2>Co dnes potřebuješ?</h2><p>Krátké sestavy navíc, když máš chuť nebo jsi ztuhlá od nošení.</p>
   <div class="row">${NEEDS.map(([id, l]) => `<button class="chip ghosted" data-act="need" data-id="${id}">${l}</button>`).join('')}</div></section>`;
 
-const freshNote = () => P.freshMilestones(state, today()).slice(-1).map((m) => `<p class="done">Nový milník: ${m}</p>`).join('');
+const freshNote = () => P.freshMilestones(state, today()).slice(-1).map((m) => `<p class="done medal">Nový milník: ${m}</p>`).join('');
 
 function advanceCard(ev) {
   if (ev.level === 'light' || !P.advance(state, today()).ready) return '';
@@ -259,6 +260,15 @@ function habits(t) {
 function screenRed() {
   return `<form class="page" data-form="red"><h1>Co se děje?</h1>${checks(S.RED_FLAGS, [], 'red')}
     <button class="main danger">Co mám dělat</button><button type="button" class="quiet" data-act="close">Nic z toho, zpět</button></form>`;
+}
+
+/* ---------- Pohyblivé ukázky ---------- */
+
+let demoOn = !calm(); // kdo má v telefonu omezený pohyb, pustí si ukázku klepnutím
+const demo = (id) => `<button type="button" class="demo" data-act="demo" data-move="${id}" data-on="${demoOn}" aria-label="${demoOn ? 'Zastavit' : 'Přehrát'} ukázku pohybu">${figure(id)}<span>ukázka</span></button>`;
+function runDemo() {
+  const el = root.querySelector('.demo');
+  if (el && demoOn) play(el.querySelector('svg'), el.dataset.move); else stop();
 }
 
 /* ---------- Průběh cvičení ---------- */
@@ -292,12 +302,15 @@ function enterStep() {
   if (lead) {
     session.timer = new Countdown(lead, (left, done) => showTime(left, done), work);
     render();
+    arrive('in');
     focusTitle();
     say(`${leadText(s)}: ${EXERCISES[s.ex].name}`);
     session.timer.start();
     return undefined;
   }
-  return work();
+  work();
+  arrive('in');
+  return undefined;
 }
 
 const leadText = (s) => (s.side === 2 ? 'Vyměň stranu' : 'Připrav se');
@@ -401,7 +414,7 @@ function screenSession() {
       ${foot('<button class="main" data-act="next">Mám připraveno</button>')}</div>`;
   }
   if (s.kind === 'go') {
-    return `<div class="session"><div class="top">${top}</div>${figure(s.next)}<h1>Stoupni si a spusť plošinu</h1><p>Začínáš cvikem ${EXERCISES[s.next].name}. Rychlost přidej postupně na stupeň ${s.level}.</p><p>Minuta začne běžet, až klepneš.</p>
+    return `<div class="session"><div class="top">${top}</div>${demo(s.next)}<h1>Stoupni si a spusť plošinu</h1><p>Začínáš cvikem ${EXERCISES[s.next].name}. Rychlost přidej postupně na stupeň ${s.level}.</p><p>Minuta začne běžet, až klepneš.</p>
       ${foot('<button class="main" data-act="next">Plošina běží, začít minutu</button>')}</div>`;
   }
   if (s.kind === 'off') {
@@ -410,7 +423,7 @@ function screenSession() {
   }
   if (session.lead) {
     const e = EXERCISES[s.ex];
-    return `<div class="session" data-running="${view.paused ? 'false' : 'true'}"><div class="top">${top}</div>${figure(s.ex)}<h1>${e.name}</h1><p class="sub">${leadText(s)}</p>
+    return `<div class="session" data-running="${view.paused ? 'false' : 'true'}"><div class="top">${top}</div>${demo(s.ex)}<h1>${e.name}</h1><p class="sub">${leadText(s)}</p>
       <div class="clock" role="timer">${fmt(Math.ceil(session.timer.left / 1000))}</div>${wave}<ul class="tips">${e.steps.map((x) => `<li>${x}</li>`).join('')}</ul><p class="avoid">${e.avoid}</p>
       ${foot(`<button class="main" data-act="pause">${view.paused ? 'Pokračovat' : 'Pozastavit'}</button><button class="quiet" data-act="work">Začít hned</button>`)}</div>`;
   }
@@ -428,7 +441,7 @@ function screenSession() {
   else sub = [...(s.side ? [s.side === 1 ? 'první strana' : 'druhá strana'] : []), ...series(s)].join(', ');
   if (ex.half && s.sec && session.timer?.left <= s.sec * 500) sub = ex.half;
   const timer = s.sec ? `<div class="clock" role="timer">${fmt(Math.ceil((session.timer?.left ?? s.sec * 1000) / 1000))}</div>${wave}` : `<div class="clock">${s.reps}×</div>`;
-  return `<div class="session ${s.kind}" data-running="${paused ? 'false' : 'true'}"><div class="top">${top}</div>${figure(rest ? s.next : s.ex)}
+  return `<div class="session ${s.kind}" data-running="${paused ? 'false' : 'true'}"><div class="top">${top}</div>${demo(rest ? s.next : s.ex)}
     <h1>${title}</h1><p class="sub">${sub}</p>${timer}
     <ul class="tips">${ex.steps.map((x) => `<li>${x}</li>`).join('')}</ul><p class="avoid">${ex.avoid}</p>
     ${foot(s.sec ? `<button class="main" data-act="pause">${paused ? 'Pokračovat' : 'Pozastavit'}</button>${rest ? '<button class="quiet" data-act="more">Přidat 30 vteřin</button>' : `<button class="quiet" data-act="next">${s.kind === 'plate' ? 'Zkrátit minutu' : 'Další'}</button>`}` : '<button class="main" data-act="done">Hotovo</button>')}</div>`;
@@ -546,7 +559,7 @@ function screenMove() {
   const e = EXERCISES[view.id];
   const why = locked(view.id);
   const other = (id, label) => (id ? `<button class="chip ghosted" data-act="show" data-id="${id}">${label}: ${EXERCISES[id].name}</button>` : '');
-  return `<div class="page move">${figure(view.id)}<h1>${e.name}</h1>
+  return `<div class="page move">${demo(view.id)}<h1>${e.name}</h1>
     ${why ? `<p class="note"><b>Teď ne.</b> ${why}</p>` : ''}
     <p class="facts">Obvykle ${doseText(e)}</p><ol>${e.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
     <p><b>Kde to ucítíš:</b> ${e.feel}</p><p class="note">${e.avoid}</p>
@@ -701,10 +714,14 @@ function render() {
     ${view ? '' : `<nav aria-label="Hlavní">${Object.entries(TABS).map(([id, [l]]) => `<button data-act="tab" data-id="${id}" ${id === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('')}</nav>`}`);
   window.scrollTo(0, 0);
   restore();
+  runDemo();
   drawnOn = today();
   dirty = Object.keys(drafts).length > 0;
   if (advice && !view && tab === 'info') filterAdvice();
 }
+
+/** Krátký příchod obrazovky: dopředu zdola, zpět shora, záložka jen prolnutím. */
+const arrive = (way) => root.querySelector('main').classList.add(way);
 
 /** Po změně obrazovky začne odečítač i klávesnice u nadpisu. */
 function focusTitle() {
@@ -713,9 +730,10 @@ function focusTitle() {
   el.focus({ preventScroll: true });
 }
 
-function go(name, extra = {}) {
+function go(name, extra = {}, way = name ? 'in' : 'back') {
   view = name ? { name, ...extra } : null;
   render();
+  arrive(way);
   focusTitle();
 }
 
@@ -743,13 +761,27 @@ async function deliver(text, name, type) {
 }
 
 const ACTIONS = {
-  tab: (el) => { forget('gear', 'weight'); tab = el.dataset.id; advice = ''; go(null); },
+  tab: (el) => {
+    forget('gear', 'weight');
+    const order = Object.keys(TABS);
+    const from = order.indexOf(tab) - order.indexOf(el.dataset.id);
+    tab = el.dataset.id;
+    advice = '';
+    go(null, {}, 'fade');
+    root.querySelector('nav [aria-current]').style.setProperty('--from', `${from * 100}%`);
+  },
   setup: openSetup,
   browse: () => { keepDraft(); go('browse', { back: view }); },
   speed: () => go('speed'),
   'setup-back': () => { keepDraft(); if (view.step) { view.step -= 1; render(); focusTitle(); } else go(null); },
   red: () => { togglePause(true); go('red', { back: view }); },
-  close: () => { const { back: b, y } = view; go(b?.name ?? null, { ...b, paused: true }); if (y) window.scrollTo(0, y); },
+  close: () => { const { back: b, y } = view; go(b?.name ?? null, { ...b, paused: true }, 'back'); if (y) window.scrollTo(0, y); },
+  demo: (el) => {
+    demoOn = !demoOn;
+    el.dataset.on = demoOn;
+    el.setAttribute('aria-label', `${demoOn ? 'Zastavit' : 'Přehrát'} ukázku pohybu`);
+    runDemo();
+  },
   same: () => { commit({ checked: today() }); render(); focusTitle(); },
   recheck: () => { drafts.daily = (state.daily?.answers ?? []).map((a) => ['daily', a]); commit({ daily: null }); render(); focusTitle(); },
   start: () => startSession(),
