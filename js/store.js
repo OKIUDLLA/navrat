@@ -7,20 +7,22 @@ const KEY = 'navrat.v1';
 const RESUME = 'navrat.session';
 export const EMPTY = {
   v: 1, ready: false, birthDate: null, birthType: 'vaginal', healed: false, clearance: false,
-  plateClearance: false, plateAsk: false, pregnant: false, redFlags: [], doctorFirst: [], plateNo: [], pelvic: [],
+  plateClearance: false, plateAsk: false, pregnant: false, redFlags: [], doctorFirst: [], doctorOk: false, plateNo: [], pelvic: [],
   displayMax: null, checked: null, setup: null, gear: null, loads: {}, sound: true, phase: 1, best: 1, phaseStart: null, notice: null,
-  daily: null, log: [], pelvicDone: {}, weights: [], lastBackup: null,
+  daily: null, undo: null, log: [], pelvicDone: {}, weights: [], lastBackup: null,
 };
 
 const ids = (list, v) => (Array.isArray(v) ? list.map((i) => i.id).filter((id) => v.includes(id)) : []);
 const date = (v) => (typeof v === 'string' && toDate(v) ? v : null);
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 
+const notice = (v) => (['watch', 'back', 'paused', 'bleeding'].includes(v) ? v : null);
+
 /** Z libovolného vstupu složí platný stav; neznámé hodnoty zahodí. */
 export function normalize(raw) {
   if (!raw || typeof raw !== 'object' || raw.v !== 1) return null;
   const s = structuredClone(EMPTY);
-  for (const k of ['ready', 'healed', 'clearance', 'plateClearance', 'plateAsk', 'pregnant']) s[k] = raw[k] === true;
+  for (const k of ['ready', 'healed', 'clearance', 'plateClearance', 'plateAsk', 'doctorOk', 'pregnant']) s[k] = raw[k] === true;
   s.sound = raw.sound !== false;
   s.birthDate = date(raw.birthDate);
   s.birthType = raw.birthType === 'vaginal' ? 'vaginal' : 'cesarean';
@@ -33,16 +35,22 @@ export function normalize(raw) {
   s.best = Math.max(s.phase, [1, 2, 3].includes(raw.best) ? raw.best : 1);
   s.phaseStart = date(raw.phaseStart);
   s.checked = date(raw.checked); // kdy naposledy potvrdila zdravotní odpovědi
-  s.notice = ['watch', 'back', 'paused', 'bleeding'].includes(raw.notice) ? raw.notice : null;
+  s.notice = notice(raw.notice);
   s.gear = Array.isArray(raw.gear) ? ids(GEAR, raw.gear) : null; // null = ještě se neptalo
   s.lastBackup = date(raw.lastBackup);
   if (raw.daily && date(raw.daily.date)) s.daily = { date: raw.daily.date, answers: ids(DAILY, raw.daily.answers) };
+  if (date(raw.undo?.date) && [1, 2, 3].includes(raw.undo.phase)) {
+    s.undo = { date: raw.undo.date, phase: raw.undo.phase, phaseStart: date(raw.undo.phaseStart), plateClearance: raw.undo.plateClearance === true, healed: raw.undo.healed === true, notice: notice(raw.undo.notice) };
+  }
   s.log = (Array.isArray(raw.log) ? raw.log : [])
     .filter((l) => l && ['plate', 'strength', 'walk', 'light', 'mobility'].includes(l.type) && date(l.date) && num(l.min, 1, 600))
     .map((l) => ({
       type: l.type, date: l.date, min: Math.round(l.min), symptoms: ids(AFTER, l.symptoms),
       ...(ids(AFTER, l.late).length && { late: ids(AFTER, l.late) }),
       ...(num(l.pct, 1, 60) && { pct: l.pct }),
+      // Rozsah displeje, se kterým se cvičilo. Starší záznamy ho neměly; když není známý, bere se opatrně nejmenší.
+      ...(l.type === 'plate' && num(l.pct, 1, 60) && { max: DISPLAY_MAX.includes(l.max) ? l.max : s.displayMax ?? Math.min(...DISPLAY_MAX) }),
+      ...(l.type === 'plate' && num(l.done, 0, 10) !== null && { done: Math.round(l.done) }),
       ...(FEEL.some(([f]) => f === l.feel) && { feel: l.feel }),
       ...(l.open === true && { open: true }),
     }))
@@ -77,22 +85,27 @@ export function save(state) {
   }
 }
 
-/** Rozdělané cvičení bez plošiny, aby šlo pokračovat i po zavření aplikace. */
+const slot = (type, key) => `${type}|${key ?? ''}`;
+function resumes(todayIso) {
+  try {
+    const r = JSON.parse(localStorage.getItem(RESUME));
+    return r?.date === todayIso && r.items && typeof r.items === 'object' ? r.items : {};
+  } catch { return {}; }
+}
+
+/** Rozdělané cvičení bez plošiny, aby šlo pokračovat i po zavření aplikace. Každá sestava zvlášť, krátké uvolnění nesmaže trénink. */
 export function saveResume(r) {
-  try { if (r) localStorage.setItem(RESUME, JSON.stringify(r)); else localStorage.removeItem(RESUME); } catch { /* jen pohodlí, bez zápisu se obejde */ }
+  try { localStorage.setItem(RESUME, JSON.stringify({ date: r.date, items: { ...resumes(r.date), [slot(r.type, r.key)]: r } })); } catch { /* jen pohodlí, bez zápisu se obejde */ }
 }
 
 /** Platí jen dnes a jen pro tutéž sestavu (key = pořadí cviků). */
 export function loadResume(todayIso, type, count, key = '') {
-  try {
-    const r = JSON.parse(localStorage.getItem(RESUME));
-    const ok = r?.date === todayIso && r.type === type && r.count === count && (r.key ?? '') === key && type !== 'plate'
-      && Number.isInteger(r.i) && r.i > 0 && r.i < count && num(r.ms, 0, 86400000) !== null;
-    return ok ? { i: r.i, ms: r.ms } : null;
-  } catch { return null; }
+  const r = resumes(todayIso)[slot(type, key)];
+  const ok = r?.count === count && type !== 'plate' && Number.isInteger(r.i) && r.i > 0 && r.i < count && num(r.ms, 0, 86400000) !== null;
+  return ok ? { i: r.i, ms: r.ms } : null;
 }
 
 export function wipe() {
-  saveResume(null);
+  localStorage.removeItem(RESUME);
   localStorage.removeItem(KEY);
 }

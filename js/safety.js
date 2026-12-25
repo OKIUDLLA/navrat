@@ -20,7 +20,7 @@ export const RED_FLAGS = [
   { id: 'wound', label: 'Rána po porodu nebo řezu rudne, hnisá nebo se rozestupuje', urgency: 'lekar' },
 ];
 
-/** Stavy, kdy má i cvičení bez plošiny nejdřív posoudit lékař. */
+/** Stavy, kdy má i cvičení bez plošiny nejdřív posoudit lékař (doctorOk). Plošina u nich zůstává vypnutá vždy. */
 export const DOCTOR_FIRST = [
   { id: 'heart', label: 'Nemoc srdce nebo poporodní kardiomyopatie' },
   { id: 'pressure', label: 'Vysoký tlak (nad 140/90), který není ustálený' },
@@ -30,6 +30,7 @@ export const DOCTOR_FIRST = [
   { id: 'eating', label: 'Porucha příjmu potravy' },
   { id: 'injury', label: 'Zlomenina nebo jiný vážnější úraz' },
   { id: 'balance', label: 'Opakované závratě, mdloby nebo potíže s rovnováhou' },
+  { id: 'surgery', label: 'Čerstvá operace (kromě císařského řezu)' },
 ];
 
 /** Stavy, kdy plošina zůstává vypnutá, cvičit bez ní ale lze. */
@@ -43,7 +44,7 @@ export const PLATE_NO = [
   { id: 'vertigo', label: 'Polohová závrať' },
   { id: 'epilepsy', label: 'Epilepsie' },
   { id: 'iud', label: 'Nitroděložní tělísko' },
-  { id: 'spine', label: 'Výhřez ploténky, kýla nebo čerstvá operace' },
+  { id: 'spine', label: 'Výhřez ploténky nebo kýla' },
   { id: 'joint', label: 'Umělý kloub, šrouby nebo dlahy' },
   { id: 'treatment', label: 'Jiná nemoc, se kterou se teď léčím' },
 ];
@@ -111,7 +112,7 @@ export function evaluate(profile, todayIso) {
   }
 
   const min = MIN_WEEKS[p.birthType] ?? MIN_WEEKS.cesarean;
-  if (p.doctorFirst.length) {
+  if (p.doctorFirst.length && !p.doctorOk) {
     reasons.push(...labels(DOCTOR_FIRST, p.doctorFirst).map((l) => `${l}: cvičení nejdřív prober s lékařem.`));
   }
   if (weeks < min) {
@@ -122,6 +123,7 @@ export function evaluate(profile, todayIso) {
   if (reasons.length) return result('light');
 
   const blocked = p.plateNo.filter((id) => !(PLATE_ASK.includes(id) && p.plateAsk));
+  reasons.push(...labels(DOCTOR_FIRST, p.doctorFirst).map((l) => `${l}: bez plošiny.`));
   reasons.push(...labels(PLATE_NO, blocked).map((l) => `${l}: bez plošiny.`));
   reasons.push(...labels(PELVIC, p.pelvic).map((l) => `${l}: plošina počká, pomůže fyzioterapeut pánevního dna.`));
   if (!p.plateClearance) reasons.push('Lékař nebo fyzioterapeut zatím neodsouhlasil vibrační plošinu.');
@@ -130,11 +132,28 @@ export function evaluate(profile, todayIso) {
   return result(reasons.length ? 'offplate' : 'plate');
 }
 
+/** Pozdější porod i s jeho typem. U téhož porodu (oprava data nebo typu) platí delší hojení po řezu. */
+function laterBirth(a, b) {
+  const [x, y] = [a, b].filter((p) => p.birthDate).sort((p, q) => (p.birthDate < q.birthDate ? 1 : -1));
+  if (!x) return {};
+  const same = y && daysBetween(y.birthDate, x.birthDate) < 200;
+  return { birthDate: x.birthDate, birthType: same && y.birthType === 'cesarean' ? 'cesarean' : x.birthType };
+}
+
+/** Ze dvou sad zdravotních odpovědí složí tu přísnější. Pro nedokončené úpravy a starší zálohu. */
+export function stricter(a, b) {
+  const out = { ...laterBirth(a, b), pregnant: Boolean(a.pregnant || b.pregnant) };
+  for (const k of ['healed', 'clearance', 'plateClearance', 'plateAsk', 'doctorOk']) out[k] = Boolean(a[k] && b[k]);
+  for (const [k, list] of [['doctorFirst', DOCTOR_FIRST], ['plateNo', PLATE_NO], ['pelvic', PELVIC]]) out[k] = list.map((i) => i.id).filter((id) => a[k].includes(id) || b[k].includes(id));
+  return out;
+}
+
 /** Denní kontrola. Odpovědi se během dne nepřenášejí do dalšího dne. */
 export const DAILY = [
   { id: 'exhausted', label: 'Jsem úplně vyčerpaná', effect: 'light' },
   { id: 'tired', label: 'Jsem unavená, spala jsem málo', effect: 'short' },
   { id: 'bleed', label: 'Menstruace nebo krvácení', effect: 'offplate' },
+  { id: 'bleedmore', label: 'Po cvičení mi zesílilo krvácení', effect: 'light' },
   { id: 'pelvic', label: 'Únik moči nebo tlak v pánvi', effect: 'light' },
   { id: 'pain', label: 'Bolí mě jizva, pánev, záda nebo klouby', effect: 'light' },
   { id: 'dizzy', label: 'Točí se mi hlava, je mi špatně nebo jsem nemocná', effect: 'rest' },

@@ -61,7 +61,7 @@ export const ARTICLES = [
   ['body', 'Jak poznat, že je toho moc', `
     <p>Přestaň a uber, když se při cvičení nebo do druhého dne objeví:</p>
     <ul><li>bolest,</li><li>únik moči,</li><li>tíha nebo tlak v pochvě,</li><li>břicho vyklenuté uprostřed do stříšky,</li><li>silnější krvácení.</li></ul>
-    <p>Zapiš to do aplikace po cvičení nebo další ráno. Příští trénink se podle toho upraví sám.</p>
+    <p>Cvik, který to způsobil, nedokončuj a přeskoč ho tlačítkem Hotovo nebo Další. Po cvičení to zapiš do aplikace. Bolest, únik, tíhu a silnější krvácení můžeš zapsat i další ráno. Příští trénink se podle toho upraví sám.</p>
     ${from(GLOS)}`],
   ['body', 'Jizva po císařském řezu', `
     <p>Prvních 6 týdnů nezvedej nic těžšího než miminko. Mezi 6. a 12. týdnem přidávej postupně.</p>
@@ -156,7 +156,7 @@ export const ARTICLES = [
     <p>Jsi vegetariánka, veganka nebo něco vynecháváš? Prober s lékařem vitamin B12, železo a jód.</p>
     ${from(DIET)}`],
   ['food', 'Kofein, alkohol a vitamin D', `
-    <p><b>Kofein:</b> nejvýš 200 mg denně. Hrnek kávy má asi 90 mg, čaj 55 mg, plechovka energetického nápoje 80 mg.</p>
+    <p><b>Kofein:</b> nejvýš 200 mg denně. Hrnek kávy má asi 90 mg, čaj 55 mg, energetický nápoj 80 mg ve čtvrtlitrové plechovce, v půllitrové asi dvojnásobek.</p>
     <p><b>Alkohol:</b> nejbezpečnější je žádný. Po výjimečné skleničce počkej s kojením aspoň 2 hodiny a nikdy nespi s miminkem v jedné posteli.</p>
     <p><b>Vitamin D:</b> v Británii doporučují 10 mikrogramů denně na podzim a v zimě. O doplňcích pro sebe i miminko se poraď s lékařem.</p>
     ${from(DIET, web(`${NHS}breastfeeding-and-bottle-feeding/breastfeeding-and-lifestyle/alcohol/`, 'NHS: alkohol při kojení'))}`],

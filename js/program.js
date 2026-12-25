@@ -44,17 +44,39 @@ const plateDates = (log, todayIso) => [...new Set(plateLogs(log).map((l) => l.da
 /** Nejvyšší zvýšení rychlosti mezi dvěma tréninky, v procentech rozsahu. */
 export const MAX_RISE = 5;
 
+/** Kolik celých minut na desce dělá z pokusu trénink. Zkrácený trénink má ve fázi 1 tři. */
+export const MIN_DONE = 3;
+
 export const PLATE_CAP = [0, 0, 6, 15];
 
-/** Tréninky od poslední pauzy 14+ dní. gap říká, zda taková pauza vůbec byla. */
-function sinceGap(dates, todayIso) {
+/**
+ * Tréninky na plošině od poslední pauzy. Pauza je 14+ dní bez jakéhokoli tréninku, nebo 28+ dní bez plošiny.
+ * Samotné střídání s posilováním pauza není. gap: null = žádná, 'all' = bez tréninku, 'plate' = jen bez plošiny.
+ */
+function sinceGap(dates, log, todayIso) {
+  const all = [...new Set([...log.filter((l) => TRAINING.includes(l.type)).map((l) => l.date), todayIso])].filter((d) => d <= todayIso).sort();
+  const ends = all.filter((d, i) => i > 0 && daysBetween(all[i - 1], d) >= GAP_DAYS);
   let from = 0;
-  let gap = false;
-  [...dates, todayIso].forEach((d, i, all) => {
-    if (i > 0 && daysBetween(all[i - 1], d) >= GAP_DAYS) { from = i; gap = true; }
+  let gap = null;
+  [...dates, todayIso].forEach((d, i, list) => {
+    if (i === 0) return;
+    const idle = ends.some((e) => e > list[i - 1] && e <= d);
+    if (idle || daysBetween(list[i - 1], d) >= LONG_GAP_DAYS) { from = i; gap = idle ? 'all' : 'plate'; }
   });
-  return { gap, count: dates.length - from };
+  return { gap, since: dates[from] ?? todayIso };
 }
+
+/** Tréninky po posledním porodu; starší o dnešní kondici nic neříkají. */
+const sinceBirth = (state) => (state.log ?? []).filter((l) => !state.birthDate || l.date >= state.birthDate);
+
+/** Uložená fáze, ale plná Síla nikdy dřív než 16 týdnů po porodu, ani po opravě data. */
+function phaseNow(state, todayIso) {
+  const w = state.birthDate ? weeksSince(state.birthDate, todayIso) : null;
+  return Math.min(w !== null && w < PHASE3_WEEKS ? 2 : 3, Math.max(1, state.phase || 1));
+}
+
+/** Datum porodu po začátku fáze znamená nový porod: program začíná znovu. Drobná oprava data postup nebere. */
+export const newBirth = (state, birthDate) => (state.phaseStart && birthDate > state.phaseStart ? { phase: 1, phaseStart: null } : {});
 
 /**
  * Dávka na dnešek. Uvnitř fáze roste po každých třech trénincích.
@@ -62,17 +84,20 @@ function sinceGap(dates, todayIso) {
  * a po pauze 14+ dní jsou tři tréninky o fázi mírnější. Trénink s potížemi dávku neposouvá.
  */
 export function dose(state, todayIso, { short = false } = {}) {
-  const dates = plateDates(state.log ?? [], todayIso);
-  const bad = new Set(plateLogs(state.log ?? []).filter((l) => trouble(l)).map((l) => l.date));
+  const log = sinceBirth(state);
+  const dates = plateDates(log, todayIso);
+  // Potíže ani pár vteřin na desce dávku neposouvají. Starší záznamy počet minut nemají.
+  const bad = new Set(plateLogs(log).filter((l) => trouble(l) || l.done < MIN_DONE).map((l) => l.date));
   const good = dates.filter((d) => !bad.has(d));
-  const wanted = Math.min(3, Math.max(1, state.phase || 1));
+  const wanted = phaseNow(state, todayIso);
   let phase = wanted;
   while (phase > 1 && good.length < PLATE_CAP[phase]) phase -= 1;
   let done = phase < wanted
     ? good.length - PLATE_CAP[phase]
     : good.filter((d) => state.phaseStart && d >= state.phaseStart).length;
-  const { gap, count } = sinceGap(dates, todayIso);
-  const returning = gap && count < HARD_MAX.perWeek;
+  const { gap, since } = sinceGap(dates, log, todayIso);
+  const count = good.filter((d) => d >= since).length;
+  const returning = gap !== null && count < HARD_MAX.perWeek;
   if (returning) {
     phase = Math.max(1, phase - 1);
     done = 0;
@@ -82,11 +107,13 @@ export function dose(state, todayIso, { short = false } = {}) {
   const p = PHASES[phase];
   const step = Math.min(p.ramp.length - 1, Math.max(0, Math.floor(done / HARD_MAX.perWeek)));
   // Ani po pauze nebo změně fáze neskočí rychlost o víc než jeden stupínek, po potížích vůbec.
-  const last = plateLogs(state.log ?? []).filter((l) => l.date <= todayIso).at(-1);
-  const ceiling = last?.pct ? last.pct + (trouble(last) ? 0 : MAX_RISE) : HARD_MAX.pct;
+  // Po opravě rozsahu displeje se počítá se skutečným číslem, které na displeji bylo.
+  const last = plateLogs(log).filter((l) => l.date <= todayIso).at(-1);
+  const scale = last?.max && state.displayMax ? Math.min(1, last.max / state.displayMax) : 1;
+  const ceiling = last?.pct ? Math.max(1, Math.floor(last.pct * scale)) + (bad.has(last.date) ? 0 : MAX_RISE) : HARD_MAX.pct;
   const pct = Math.min(p.ramp[step], ceiling, HARD_MAX.pct);
   const sets = Math.min(short ? Math.ceil(p.sets * 0.6) : p.sets, HARD_MAX.sets);
-  return { phase, returning, pct, sets, level: pctToLevel(pct, state.displayMax) };
+  return { phase, returning, away: returning && gap === 'plate', pct, sets, level: pctToLevel(pct, state.displayMax) };
 }
 
 /** Nejvýš 3× za 7 dní a nikdy dva dny po sobě. */
@@ -135,7 +162,7 @@ export const LONG_GAP_DAYS = 28;
  * uložená fáze se nemění. Plošina má vlastní, přísnější pravidlo v dose().
  */
 export function strengthPhase(state, todayIso) {
-  const phase = Math.min(3, Math.max(1, state.phase || 1));
+  const phase = phaseNow(state, todayIso);
   const log = (state.log ?? []).filter((l) => TRAINING.includes(l.type) && l.date <= todayIso);
   const dates = [...new Set(log.map((l) => l.date))].sort();
   const back = [...dates, todayIso].findLastIndex((d, i, all) => i > 0 && daysBetween(all[i - 1], d) >= LONG_GAP_DAYS);
@@ -152,7 +179,7 @@ export function plan(state, level, tired, todayIso) {
   const short = tired || reason !== null;
   const ease = tired ? 'Dnes zkráceně, protože jsi unavená.' : EASE[reason] ?? null;
   const phase = strengthPhase(state, todayIso);
-  const milder = phase < (state.phase || 1);
+  const milder = phase < phaseNow(state, todayIso);
   if (level === 'stop' || level === 'rest') return { type: level, steps: [], why: null };
   if (level === 'light') return { type: 'light', steps: LIGHT, why: null };
   const tiredMuscles = strengthRestReason(state.log ?? [], level, todayIso);
@@ -164,7 +191,7 @@ export function plan(state, level, tired, todayIso) {
     if (!why && last?.type === 'plate' && !tiredMuscles) why = 'Minule byla plošina, dnes je na řadě posilování. To tě vrací do formy nejvíc.';
     if (!why) {
       const d = dose(state, todayIso, { short });
-      return { type: 'plate', dose: d, steps: plateSteps(d), ease, why: d.returning ? 'Po delší pauze začínáš o stupeň mírněji.' : null };
+      return { type: 'plate', dose: d, steps: plateSteps(d), ease, why: d.away ? 'Na plošině jsi dlouho nebyla, začínáš o stupeň mírněji.' : d.returning ? 'Po delší pauze začínáš o stupeň mírněji.' : null };
     }
   }
   if (tiredMuscles) {
@@ -208,6 +235,7 @@ export function advance(state, todayIso) {
   if (n > 0) needs.push(`ještě ${n} ${n === 1 ? 'trénink' : n < 5 ? 'tréninky' : 'tréninků'}`);
   const sick = log.some((l) => trouble(l) && daysBetween(l.date, todayIso) < 7);
   if (sick) needs.push('týden bez potíží po cvičení');
+  if (strengthPhase(state, todayIso) < phaseNow(state, todayIso)) needs.push('tři posilování po dlouhé pauze');
   if (phase === 2) {
     const w = weeksSince(state.birthDate, todayIso);
     if (w === null || w < PHASE3_WEEKS) needs.push(`alespoň ${PHASE3_WEEKS} týdnů od porodu`);
@@ -219,6 +247,7 @@ export const AFTER = [
   { id: 'leak', label: 'Únik moči' },
   { id: 'heavy', label: 'Tlak nebo tíha v pánvi' },
   { id: 'pain', label: 'Bolest' },
+  { id: 'dome', label: 'Břicho se vyklenulo do stříšky' },
   { id: 'bleedmore', label: 'Silnější krvácení' },
   { id: 'dizzy', label: 'Závrať nebo nevolnost' },
 ];
@@ -228,15 +257,18 @@ export function afterFeedback(state, todayIso) {
   const latest = (state.log ?? []).at(-1);
   // Silnější krvácení znamená, že tělo ještě není zhojené: zpět do klidného režimu, dokud to sama nezmění.
   if (latest?.symptoms?.includes('bleedmore')) return { ...state, healed: false, notice: 'bleeding' };
+  // Zákaz po krvácení slabší upozornění nepřepíše. Zruší ho až projité otázky.
+  if (state.notice === 'bleeding' && !state.healed) return state;
   if (latest && !TRAINING.includes(latest.type)) return { ...state, notice: trouble(latest) ? 'watch' : state.notice ?? null };
   const last = (state.log ?? []).filter((l) => TRAINING.includes(l.type) && l.date >= state.phaseStart).slice(-3);
   const bad = last.filter((l) => trouble(l)).length;
   if (bad < 2) return { ...state, notice: latest && trouble(latest) ? 'watch' : null };
-  if (state.phase > 1) return { ...state, phase: state.phase - 1, phaseStart: todayIso, notice: 'back' };
+  const phase = phaseNow(state, todayIso);
+  if (phase > 1) return { ...state, phase: phase - 1, phaseStart: todayIso, notice: 'back' };
   return { ...state, plateClearance: false, phaseStart: todayIso, notice: 'paused' };
 }
 
-const LATE = { pelvic: 'heavy', pain: 'pain' };
+const LATE = { pelvic: 'heavy', pain: 'pain', bleedmore: 'bleedmore' };
 
 /**
  * Únik, tíha nebo bolest se často ozvou až druhý den. Dnešní odpovědi se proto připíšou
@@ -249,10 +281,29 @@ export function lateFeedback(state, answers, todayIso) {
   const late = Object.keys(LATE).filter((k) => answers.includes(k)).map((k) => LATE[k]);
   if (!late.length && !log[i].late?.length) return state;
   const next = { ...state, log: log.map((l, j) => (j === i ? { ...l, late } : l)) };
+  if (late.includes('bleedmore')) return { ...next, healed: false, notice: 'bleeding' };
   if (log[i].symptoms?.length) return next; // potíže už se počítaly hned po cvičení
   // Hodnotí se jen tréninky; dnešní chůze zapsaná před odpovědí výsledek nemění.
   const seen = afterFeedback({ ...next, log: next.log.slice(0, i + 1) }, todayIso);
   return { ...seen, log: next.log };
+}
+
+const JUDGED = ['phase', 'phaseStart', 'plateClearance', 'healed', 'notice'];
+
+/**
+ * Uloží odpovědi na „Jak ti dnes je?“. Když odpověď něco změnila, pamatuje si stav před ní (undo),
+ * aby oprava omylem zaškrtnuté potíže vrátila fázi i povolení plošiny. Platí jen týž den.
+ */
+export function answerDay(state, answers, todayIso) {
+  let base = state;
+  if (state.undo?.date === todayIso) {
+    const log = state.log.map((l) => (TRAINING.includes(l.type) && daysBetween(l.date, todayIso) === 1 ? (({ late, ...rest }) => rest)(l) : l));
+    base = { ...state, log };
+    for (const k of JUDGED) base[k] = state.undo[k];
+  }
+  const next = lateFeedback(base, answers, todayIso);
+  const undo = JUDGED.some((k) => next[k] !== base[k]) ? { date: todayIso, ...Object.fromEntries(JUDGED.map((k) => [k, base[k]])) } : null;
+  return { ...next, undo, daily: { date: todayIso, answers } };
 }
 
 /** Součty za posledních 7 dní včetně dneška. Čas na plošině se nezapočítává. */
