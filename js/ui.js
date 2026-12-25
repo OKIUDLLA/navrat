@@ -166,7 +166,7 @@ function screenToday() {
   const daily = state.daily?.date === t ? state.daily.answers : null;
   return `<div class="page">${head}
     ${state.notice ? `<p class="note">${NOTICE[state.notice]}</p>` : ''}
-    ${daily ? planCard(ev, daily) : dailyForm()}
+    ${S.recheckDue(state, t) ? recheckCard() : daily ? planCard(ev, daily) : dailyForm()}
     ${advanceCard(ev)}
     ${gearCard(ev)}
     <section class="tip"><h2>Tip na dnes</h2><p>${tipOf(t, phase, ev.level === 'plate')}</p></section>
@@ -178,6 +178,13 @@ function screenToday() {
       ${state.displayMax ? '' : '<button class="quiet" data-act="speed">Doplnit rychlost plošiny</button>'}
       <button class="quiet" data-act="setup">Změnit zdravotní odpovědi</button></section></div>`;
 }
+
+/** Jednou za čtyři týdny před cvičením. Odpovědi z dotazníku by jinak platily navždy. */
+const recheckCard = () => `<section class="card"><h2>Změnilo se něco ve tvém zdraví?</h2><p>Od posledních otázek uběhl nějaký čas. Uprav odpovědi, když platí něco z tohohle:</p>
+  <ul><li>Jsi znovu těhotná, nebo to nemůžeš vyloučit.</li><li>Máš nové tělísko, nemoc, úraz nebo operaci.</li><li>Potíže s pánevním dnem, břichem nebo jizvou začaly, nebo naopak přešly.</li></ul>
+  ${state.pelvic.length ? `<p><b>Teď máš zapsáno:</b> ${S.PELVIC.filter((x) => state.pelvic.includes(x.id)).map((x) => x.label.toLowerCase()).join(', ')}. Když to trvá, objednej se k fyzioterapeutovi pánevního dna.</p>` : ''}
+  <button class="main" data-act="same">Nic se nezměnilo</button><button class="quiet" data-act="setup">Upravit odpovědi</button>
+  <button class="quiet alarm" data-act="red">Mám varovný příznak</button></section>`;
 
 const dailyForm = () => `<form class="card" data-form="daily"><h2>Jak ti dnes je?</h2>
   <p>Když nic nezaškrtneš, znamená to, že je ti dobře.</p>${checks(S.DAILY, [], 'daily')}
@@ -265,6 +272,7 @@ const wave = `<div class="wave" aria-hidden="true"><svg viewBox="0 0 400 80" pre
   <div class="fill"><svg viewBox="0 0 400 80" preserveAspectRatio="none"><path d="${wavePath}"/></svg></div></div>`;
 
 function startSession(from = { i: 0, ms: 0 }, p = currentPlan()) {
+  forget('after');
   unlockSound();
   keepAwake(true);
   session = { type: p.type, pct: p.dose?.pct, steps: p.steps, i: from.i, timer: null, stamp: Date.now() - from.ms, plateDone: 0, est: P.minutes(p.steps) };
@@ -486,8 +494,8 @@ function setPlan(set) {
   const level = levelNow();
   const d = S.dailyLevel(S.evaluate(state, today()).level, state.daily?.date === today() ? state.daily.answers : []);
   const asked = state.daily?.date === today();
-  const steps = build(set.steps, state, level, set.type === 'strength' && (d.short || P.easeReason(state.log, today()) !== null));
-  const why = setReason(set, state, level, P.strengthRestReason(state.log, level, today())) ?? (asked ? null : 'Nejdřív na obrazovce Dnes odpověz, jak ti je.');
+  const steps = build(set.steps, set.type === 'strength' ? { ...state, phase: P.strengthPhase(state, today()) } : state, level, set.type === 'strength' && (d.short || P.easeReason(state.log, today()) !== null));
+  const why = (S.recheckDue(state, today()) ? 'Nejdřív na obrazovce Dnes potvrď zdravotní odpovědi.' : null) ?? setReason(set, set.type === 'strength' ? { ...state, phase: P.strengthPhase(state, today()) } : state, level, P.strengthRestReason(state.log, level, today())) ?? (asked ? null : 'Nejdřív na obrazovce Dnes odpověz, jak ti je.');
   return { type: set.type, steps, why, later: why !== null && asked };
 }
 
@@ -657,20 +665,44 @@ const VIEWS = { setup: screenSetup, browse: screenBrowse, speed: screenSpeed, re
 const glue = (t) => t.replace(/([\s>(])([aikosuvz]) /gi, '$1$2\u00a0');
 const nbsp = (html) => html.replace(/>[^<]+/g, (t) => glue(glue(t)));
 
+/** Rozepsané odpovědi přežijí překreslení, jinou záložku i obrazovku varovných příznaků. */
+const drafts = {};
+const KEPT = ['daily', 'after', 'gear', 'weight'];
+const keep = (form) => {
+  const name = form?.dataset.form;
+  if (!KEPT.includes(name)) return;
+  drafts[name] = [...new FormData(form)];
+  if (name === 'daily' && !drafts.daily.length) delete drafts.daily;
+};
+const forget = (...names) => { for (const n of names) delete drafts[n]; };
+function restore() {
+  for (const form of root.querySelectorAll('form')) {
+    const saved = drafts[form.dataset.form];
+    if (!saved) continue;
+    for (const el of form.elements) {
+      if (!el.name) continue;
+      if (['checkbox', 'radio'].includes(el.type)) el.checked = saved.some(([n, v]) => n === el.name && v === el.value);
+      else el.value = saved.find(([n]) => n === el.name)?.[1] ?? el.value;
+    }
+  }
+}
+
 let drawnOn = null; // den, pro který obrazovka platí
 let dirty = false; // rozepsaný formulář, hledání nebo otevřený článek
 let touched = false; // už do aplikace něco klepla
 
 function render() {
   if (!state.ready && !view) view = setupView();
+  if (drawnOn !== today()) forget('daily');
   const dark = ['session', 'end'].includes(view?.name);
   document.body.classList.toggle('dark', dark);
   root.innerHTML = nbsp(`${saveFailed ? '<p class="note fail">Prohlížeč data neukládá. Otevři aplikaci mimo anonymní režim.</p>' : ''}
     <main tabindex="-1">${view ? VIEWS[view.name]() : TABS[tab][1]()}</main>
     ${view ? '' : `<nav aria-label="Hlavní">${Object.entries(TABS).map(([id, [l]]) => `<button data-act="tab" data-id="${id}" ${id === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('')}</nav>`}`);
   window.scrollTo(0, 0);
+  restore();
   drawnOn = today();
-  dirty = false;
+  dirty = Object.keys(drafts).length > 0;
   if (advice && !view && tab === 'info') filterAdvice();
 }
 
@@ -711,14 +743,15 @@ async function deliver(text, name, type) {
 }
 
 const ACTIONS = {
-  tab: (el) => { tab = el.dataset.id; advice = ''; go(null); },
+  tab: (el) => { forget('gear', 'weight'); tab = el.dataset.id; advice = ''; go(null); },
   setup: openSetup,
   browse: () => { keepDraft(); go('browse', { back: view }); },
   speed: () => go('speed'),
   'setup-back': () => { keepDraft(); if (view.step) { view.step -= 1; render(); focusTitle(); } else go(null); },
   red: () => { togglePause(true); go('red', { back: view }); },
   close: () => { const { back: b, y } = view; go(b?.name ?? null, { ...b, paused: true }); if (y) window.scrollTo(0, y); },
-  recheck: () => { commit({ daily: null }); render(); focusTitle(); },
+  same: () => { commit({ checked: today() }); render(); focusTitle(); },
+  recheck: () => { drafts.daily = (state.daily?.answers ?? []).map((a) => ['daily', a]); commit({ daily: null }); render(); focusTitle(); },
   start: () => startSession(),
   'resume-saved': () => { const p = currentPlan(); startSession(savedStep(p) ?? undefined, p); },
   next: () => { unlockSound(); nextStep(); },
@@ -751,7 +784,7 @@ const ACTIONS = {
   physio: () => go('physio', { back: view, y: window.scrollY }),
   'physio-send': () => deliver(`Cviky ke kontrole, aplikace Návrat\n\n${physioList().map(([t, l]) => `${t}\n${l.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}\n`, 'cviky-ke-kontrole.txt', 'text/plain'),
   wipe: () => go('wipe'),
-  'wipe-ok': () => { wipe(); state = structuredClone(EMPTY); tab = 'dnes'; go(null); },
+  'wipe-ok': () => { forget(...KEPT); wipe(); state = structuredClone(EMPTY); tab = 'dnes'; go(null); },
 };
 
 root.addEventListener('click', (e) => {
@@ -763,6 +796,7 @@ root.addEventListener('click', (e) => {
 
 root.addEventListener('input', (e) => {
   dirty = true;
+  keep(e.target.closest('form'));
   if (e.target.dataset.act === 'advice') { advice = e.target.value; filterAdvice(); }
 });
 
@@ -772,7 +806,7 @@ root.addEventListener('change', async (e) => {
   if (act === 'import' && e.target.files[0]) {
     let next = null;
     try { next = normalize(JSON.parse(await e.target.files[0].text())); } catch { /* neplatný soubor */ }
-    if (next) { commit(next); tab = 'dnes'; go(null); } else root.querySelector('.error').textContent = 'Tohle není záloha z této aplikace. Vyber soubor navrat-zaloha.';
+    if (next) { forget(...KEPT); commit(next); tab = 'dnes'; go(null); } else root.querySelector('.error').textContent = 'Tohle není záloha z této aplikace. Vyber soubor navrat-zaloha.';
   }
 });
 
@@ -783,7 +817,7 @@ const FORMS = {
       const complete = view.step === STEPS.length - 1;
       // Přerušený dotazník uloží jen varovné příznaky, zbytek zůstává beze změny.
       commit(complete
-        ? { ...view.draft, ready: true, setup: null, daily: null, notice: null }
+        ? { ...view.draft, ready: true, setup: null, daily: null, notice: null, checked: today() }
         : { ...state, birthDate: view.draft.birthDate, birthType: view.draft.birthType, redFlags: view.draft.redFlags, setup: null, ready: true });
       tab = 'dnes';
       go(null);
@@ -799,6 +833,7 @@ const FORMS = {
     const ids = picked(form, 'red');
     if (!ids.length) { ACTIONS.close(); return; }
     if (session) { session.timer?.stop(); keepAwake(false); session.min ??= 1; logSession([]); }
+    forget(...KEPT);
     commit({ redFlags: ids });
     tab = 'dnes';
     go(null);
@@ -838,7 +873,10 @@ const FORMS = {
 
 root.addEventListener('submit', (e) => {
   e.preventDefault();
-  FORMS[e.target.dataset.form]?.(e.target);
+  const form = e.target;
+  forget(form.dataset.form);
+  FORMS[form.dataset.form]?.(form);
+  if (form.isConnected && form.querySelector('.error')?.textContent) keep(form); // odmítnuté odpovědi zůstanou
 });
 
 // Při odchodu z aplikace se čas zastaví. Výjimka je chůze: telefon bývá v kapse.

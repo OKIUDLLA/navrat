@@ -151,6 +151,11 @@ export function dailyLevel(level, answers) {
   return { level: 'plate', short };
 }
 
+export const RECHECK_DAYS = 28;
+
+/** Zdravotní odpovědi stárnou: těhotenství, tělísko nebo potíže se mohou změnit. Bez známého data se ptá hned. */
+export const recheckDue = (state, todayIso) => !toDate(state.checked) || Math.abs(daysBetween(state.checked, todayIso)) >= RECHECK_DAYS;
+
 export function urgencyOf(ids) {
   const hit = RED_FLAGS.filter((f) => ids.includes(f.id));
   if (!hit.length) return null;

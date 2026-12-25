@@ -128,6 +128,22 @@ export function strengthRestReason(log, level, todayIso) {
   return trainedToday(log, todayIso) ? 'Dnes už máš odcvičeno.' : null;
 }
 
+export const LONG_GAP_DAYS = 28;
+
+/**
+ * Fáze, podle které se dnes posiluje. Po pauze 28+ dní jsou první tři posilování o fázi mírnější,
+ * uložená fáze se nemění. Plošina má vlastní, přísnější pravidlo v dose().
+ */
+export function strengthPhase(state, todayIso) {
+  const phase = Math.min(3, Math.max(1, state.phase || 1));
+  const log = (state.log ?? []).filter((l) => TRAINING.includes(l.type) && l.date <= todayIso);
+  const dates = [...new Set(log.map((l) => l.date))].sort();
+  const back = [...dates, todayIso].findLastIndex((d, i, all) => i > 0 && daysBetween(all[i - 1], d) >= LONG_GAP_DAYS);
+  if (back < 0) return phase;
+  const since = new Set(log.filter((l) => l.type === 'strength' && l.date >= dates[back]).map((l) => l.date)).size;
+  return since < 3 ? Math.max(1, phase - 1) : phase;
+}
+
 /** Pořadí hlavní sestavy (0 až 2) podle počtu dosavadních posilování. */
 export const variant = (log) => log.filter((l) => l.type === 'strength').length % 3;
 
@@ -135,7 +151,8 @@ export function plan(state, level, tired, todayIso) {
   const reason = easeReason(state.log ?? [], todayIso);
   const short = tired || reason !== null;
   const ease = tired ? 'Dnes zkráceně, protože jsi unavená.' : EASE[reason] ?? null;
-  const phase = Math.min(3, Math.max(1, state.phase || 1));
+  const phase = strengthPhase(state, todayIso);
+  const milder = phase < (state.phase || 1);
   if (level === 'stop' || level === 'rest') return { type: level, steps: [], why: null };
   if (level === 'light') return { type: 'light', steps: LIGHT, why: null };
   const tiredMuscles = strengthRestReason(state.log ?? [], level, todayIso);
@@ -153,7 +170,7 @@ export function plan(state, level, tired, todayIso) {
   if (tiredMuscles) {
     return { type: 'walk', steps: [T('walk', 1200), R('pelvic', 10)], why: tiredMuscles };
   }
-  return { type: 'strength', steps: build(MAIN[phase][variant(state.log ?? [])], state, level, short), variant: variant(state.log ?? []), ease, why };
+  return { type: 'strength', steps: build(MAIN[phase][variant(state.log ?? [])], { ...state, phase }, level, short), variant: variant(state.log ?? []), ease, why: why ?? (milder ? 'Po dlouhé pauze začínáš o fázi mírněji, na tři posilování.' : null) };
 }
 
 export const trainedToday = (log, todayIso) => log.some((l) => TRAINING.includes(l.type) && l.date === todayIso);
